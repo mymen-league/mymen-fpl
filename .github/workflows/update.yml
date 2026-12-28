@@ -1,0 +1,51 @@
+# Refreshes the league page every hour and puts it online. No Claude needed.
+name: Update league page
+
+on:
+  schedule:
+    - cron: "17 * * * *"      # every hour, at 17 minutes past
+  workflow_dispatch:          # adds a "Run workflow" button for manual refreshes
+  push:
+    branches: [main]
+
+permissions:
+  contents: write             # lets it save the new scores
+  pages: write                # lets it put the page online
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the latest FPL scores
+        id: scores
+        continue-on-error: true   # if FPL is down, keep the last good page online
+        run: python3 update.py
+
+      - name: Save the scores in the repository
+        run: |
+          git config user.name "league-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/league.json
+          git diff --cached --quiet || git commit -m "Update league scores"
+          git push
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Report a failed refresh   # turns the run red so you know
+        if: steps.scores.outcome == 'failure'
+        run: exit 1
