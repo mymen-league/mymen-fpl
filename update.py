@@ -1,0 +1,155 @@
+"""Refreshes site/league.json from the public FPL data. Needs only Python, no extra packages.
+
+Run by hand:  python3 update.py
+GitHub runs it every hour through .github/workflows/update.yml
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+# ---- Settings: change these two numbers at the start of a new season ----
+CLASSIC_LEAGUE = 10044   # "My men", the overall table
+H2H_LEAGUE = 489514      # "MyMen H2H", the weekly battles
+
+API = os.environ.get("FPL_API", "https://fantasy.premierleague.com/api/")
+FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site", "league.json")
+CHIPS = {"wildcard": "W", "freehit": "F", "bboost": "B", "3xc": "T"}
+MONTHS = ["August", "September", "October", "November", "December",
+          "January", "February", "March", "April", "May"]
+
+
+def get(path, missing_ok=False):
+    """Download one FPL address, trying again if the site is busy."""
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(API + path, headers={"User-Agent": "Mozilla/5.0 (MyMen league page)"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and missing_ok:
+                return None      # this manager had not joined FPL yet
+            error = e
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:
+            error = e
+        time.sleep(2 ** attempt)
+    raise SystemExit(f"FPL did not answer for {path}: {error}")
+
+
+def all_pages(path):
+    """Collect every page of a league list."""
+    rows, page = [], 1
+    while True:
+        d = get(path.format(page=page))
+        part = d.get("standings", d)
+        rows += part["results"]
+        if not part["has_next"]:
+            return rows
+        page += 1
+
+
+def manager_week(manager, gw, live, final):
+    """One manager's gameweek: [gross, hit cost, captain, vice, chip, players played], and the picks."""
+    d = get(f"entry/{manager}/event/{gw}/picks/", missing_ok=True)
+    if d is None:
+        return [0, 0, 0, 0, "", 0], []
+    total = captain = vice = played = 0
+    for p in d["picks"]:
+        points, minutes = live.get(p["element"], (0, 0))
+        # "multiplier" is 0 on the bench, 1 in the team, 2 for captain, 3 for Triple Captain.
+        # The live points are raw, so this is the only place anything is doubled.
+        counted = points * p["multiplier"]
+        total += counted
+        if p["multiplier"] > 0 and minutes > 0:
+            played += 1
+        if p["multiplier"] > 1:
+            captain += counted
+        if p["is_vice_captain"]:
+            vice = points
+    gross = d["entry_history"]["points"]
+    # Safety check: our sum must equal the score FPL shows
+    if final and total != gross:
+        raise SystemExit(f"Gameweek {gw}, manager {manager}: worked out {total}, FPL says {gross}")
+    chip = d["active_chip"]
+    return [gross, d["entry_history"]["event_transfers_cost"], captain, vice, CHIPS.get(chip, chip or ""), played], d["picks"]
+
+
+def squad_report(squads, players):
+    """Who the league captained and owned, for the Squad report update."""
+    owned = Counter(p["element"] for s in squads for p in s)
+    captains = Counter(p["element"] for s in squads for p in s if p["is_captain"])
+    name = lambda e: players[e]["web_name"]
+    share = lambda e: float(players[e]["selected_by_percent"])   # share of all FPL managers
+    rare = [(e, n) for e, n in owned.most_common() if share(e) < 10]
+    return {"cap": [[name(e), n] for e, n in captains.most_common()],
+            "own": [[name(e), n] for e, n in owned.most_common(10)],
+            "mav": [[name(e), n, share(e)] for e, n in rare[:5]]}
+
+
+def main():
+    with open(FILE, encoding="utf-8") as f:
+        old = json.load(f)
+    boot = get("bootstrap-static/")
+    names = {m["entry"]: m for m in all_pages(f"leagues-classic/{CLASSIC_LEAGUE}/standings/?page_standings={{page}}")}
+    if not names:
+        raise SystemExit("The league came back empty, so nothing was changed")
+
+    # Keep managers in their stored order, because every score is stored by position
+    ids = [m["id"] for m in old["managers"]]
+    kept = {g["id"]: g for g in old["gws"] if g["finished"]}
+    if set(ids) != set(names):
+        ids, kept = list(names), {}      # someone joined or left: collect everything again
+    position = {m: i for i, m in enumerate(ids)}
+
+    players = {e["id"]: e for e in boot["elements"]}
+    gws = []
+    for e in boot["events"]:
+        if not (e["finished"] or e["is_current"]):
+            continue
+        gw = e["id"]
+        final = bool(e["finished"] and e["data_checked"])   # bonus points confirmed
+        if gw in kept:
+            gws.append(kept[gw])
+            continue
+        live = {x["id"]: (x["stats"]["total_points"], x["stats"]["minutes"])
+                for x in get(f"event/{gw}/live/")["elements"]}
+        with ThreadPoolExecutor(4) as pool:
+            weeks = list(pool.map(lambda m: manager_week(m, gw, live, final), ids))
+        rows = [w[0] for w in weeks]
+        matches = all_pages(f"leagues-h2h-matches/league/{H2H_LEAGUE}/?page={{page}}&event={gw}")
+        battles = [[position[m["entry_1_entry"]], position[m["entry_2_entry"]]] for m in matches]
+        gws.append({"id": gw, "finished": final, "battles": battles, "r": rows,
+                    "s": squad_report([w[1] for w in weeks], players)})
+        print(f"Gameweek {gw}: {'final' if final else 'provisional'}")
+
+    # Safety check: never replace a full season with less (FPL resets every summer)
+    if len(gws) < len(old["gws"]):
+        raise SystemExit("FPL shows fewer gameweeks than we have, so nothing was changed")
+
+    # Safety check: season totals must equal the official table
+    if gws and all(g["finished"] for g in gws):
+        for m, i in position.items():
+            ours = sum(g["r"][i][0] - g["r"][i][1] for g in gws)
+            if ours != names[m]["total"]:
+                raise SystemExit(f"{names[m]['entry_name']}: worked out {ours}, FPL says {names[m]['total']}")
+
+    phases = {p["name"]: p for p in boot["phases"]}
+    lagos = datetime.now(timezone(timedelta(hours=1)))
+    new = {
+        "updated": f"{lagos.day} {lagos:%B %Y}, {lagos:%H:%M} Lagos time",
+        "managers": [{"id": m, "name": names[m]["player_name"], "team": names[m]["entry_name"].replace("\ufffd", "").replace("\ufe0f", "").strip()} for m in ids],
+        "months": [[n, phases[n]["start_event"], phases[n]["stop_event"]] for n in MONTHS],
+        "gws": gws,
+    }
+    text = json.dumps(new, ensure_ascii=False, separators=(",", ":")).replace('{"id":', '\n{"id":')
+    with open(FILE, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("Saved", len(gws), "gameweeks for", len(ids), "managers")
+
+
+if __name__ == "__main__":
+    main()

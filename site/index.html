@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyMen FPL league</title>
+<meta name="claude:search" content="Fantasy Premier League mini-league page with an overall table, weekly head-to-head battles, gameweek and monthly winners, special awards prize money per manager, and shareable update images. A person picks a gameweek, sees who won and which tie-breaker decided it, and highlights their own team. Green and gold league tables with tabs. Also called an FPL standings tracker or prize tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100,400;100,600;112,800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a16);--ink:light-dark(#12231d,#eef5f1);--dim:light-dark(#52635c,#a5b8b0);--line:light-dark(#d9e2de,#28403a);--deep:light-dark(#0f5c49,#0b4637);--gold:#e0b030;--lit:light-dark(#fbf1d2,#3a3314);--go:light-dark(#0f6b53,#6fd3b2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,Arial,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.in{max-width:1180px;margin:auto;padding-inline:16px}
+h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.1;margin:0}h2{font-size:28px}h3{font-size:19px}p{margin:6px 0;max-width:68ch}
+small,.dim{color:var(--dim);font-size:14px}
+table{border-collapse:collapse;width:100%}th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:14px;font-weight:600;color:var(--dim)}
+th.name,td.name{text-align:left;white-space:normal}td.name small{display:block}
+.scroll{overflow-x:auto}.me>*{background:var(--lit)!important}
+select,button{font:600 16px Archivo,Arial,sans-serif;min-height:44px;color:inherit;border-radius:6px}select{background:var(--bg);color:var(--ink);border:1px solid var(--dim);padding:0 10px;max-width:100%}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media(max-width:600px){table{font-size:14px}.scroll .name{position:sticky;left:0;width:40vw;min-width:136px;background:var(--bg)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--deep);color:#fff;padding-block:28px 32px}header h1{font-size:clamp(32px,6vw,50px)}
+#lead{font-size:18px}#race{display:grid;gap:6px;margin-top:20px}
+.r{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.6em;gap:12px;align-items:center}
+.r i{display:block;height:30px;background:#ffffff40;border-radius:0 4px 4px 0;font-style:normal;font-weight:600;padding:3px 8px}.r:first-child i{background:var(--gold);color:#1b1a10}
+.r b,.r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.r span{text-align:right}
+#note{background:var(--gold);color:#1b1a10;padding-block:10px;font-weight:600}
+nav{border-bottom:1px solid var(--line)}nav .in{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:none;background:none;border:0;border-bottom:4px solid transparent;border-radius:0;padding:10px 12px;cursor:pointer}nav [aria-selected=true]{border-color:var(--gold)}
+main section{padding-block:28px 56px}.top{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:end;margin-bottom:14px}
+label{display:grid;gap:4px;font-size:14px;color:var(--dim)}
+</style>
+<header><div class="in"><h1>MyMen FPL 2026/27</h1><p id="lead">Loading the league…</p><div id="race"></div></div></header>
+<div id="note"><div class="in" id="fresh">Loading</div></div>
+<nav><div class="in" role="tablist" id="tabs"></div></nav>
+<style>
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:32px}
+.b{border-bottom:1px solid var(--line);padding:10px 8px}.b div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;color:var(--dim)}.b .w{color:var(--ink);font-weight:600}.b .w span:first-child::after{content:" won";color:var(--go);font-size:14px}
+.live .w span:first-child::after{content:" ahead"!important}.why{color:var(--go);font-size:14px}.up{color:var(--go)}.down{color:light-dark(#b3372a,#ff9c8f)}
+.won{font-weight:600}.zone td{border-bottom:3px solid var(--gold)}
+ol{padding-left:22px}li{margin:6px 0}.pz{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--line);padding:8px 0}
+</style>
+<main class="in">
+<section id="table"><div class="top"><div><h2>Overall table</h2><p class="dim">Ranked on net points, after transfer hits, as on the official FPL table. The gold line marks the six Crown Race places.</p></div><label>Highlight my team<select id="me"></select></label></div><div class="scroll" id="t-overall"></div></section>
+<section id="gameweek" hidden><div class="top"><div><h2 id="gwh"></h2><p class="dim" id="gws"></p></div><label>Gameweek<select id="gw"></select></label></div><div class="cols"><div><h3>Gameweek Glory</h3><p class="dim">Top five on gross points.</p><div id="glory"></div></div><div><h3>The Weekly War</h3><p class="dim">18 battles on net points, ₦1,000 to each winner.</p><div id="war"></div></div></div></section>
+<section id="monthly" hidden><h2>The Monthly Crown</h2><p class="dim">Months follow the official FPL calendar. Ranked on net points, after transfer hits.</p><div class="cols" id="months"></div></section>
+<section id="winnings" hidden><h2>Winnings so far</h2><p class="dim" id="paid"></p><div class="scroll" id="t-money"></div><h2 style="margin-top:40px">Special awards</h2><div id="special"></div></section>
+<style>#updates .top{justify-content:start}#card{display:block;width:100%;max-width:560px;height:auto;border:1px solid var(--line);margin-top:16px}#ubtns{display:flex;flex-wrap:wrap;gap:10px}#ubtns button{background:var(--deep);color:#fff;border:0;padding:0 18px;cursor:pointer}#ubtns[hidden],#ubtns [hidden],#card[hidden]{display:none}</style>
+<section id="updates" hidden><h2>Updates for the group</h2><p class="dim">Pick an update, then send it as an image or as text.</p><div class="top"><label>Update<select id="ukind"></select></label><label>Gameweek<select id="ugw"></select></label></div><div id="ubtns"><button id="ushare" hidden>Share image</button><button id="usave">Save image</button><button id="ucopy">Copy as text</button></div><p id="umsg" role="status"></p><canvas id="card" role="img"></canvas></section>
+<section id="rules" hidden><h2>Rules and prizes</h2><div class="cols" style="margin-top:16px"><div><h3>Tie-breakers</h3><p>For the weekly and head-to-head competitions, in this order:</p><ol><li>Lower captain points</li><li>Fewer hits in that gameweek</li><li>No chips used</li><li>Fewer players that played</li><li>Higher vice-captain points</li><li>Highest points in the previous gameweek, then the one before, until there is a winner. The Weekly War uses net points here</li></ol><p>Captain points count as FPL counts them: doubled, or tripled with Triple Captain. If the captain did not play, the vice-captain’s doubled points count. A Weekly War battle still level after all six splits the ₦1,000.</p><h3>Season and monthly</h3><p>Both are ranked on net points, after transfer hits. Teams level at the end of a month or the season split the prizes for the places they fill.</p><h3>Awaiting league confirmation</h3><ul><li>Tie-breaker 6 uses gross points in Gameweek Glory.</li></ul></div><div><h3>Prize fund: ₦3,600,000</h3><p>36 managers at ₦100,000 each.</p><div id="fund"></div></div></div></section>
+</main>
+<script src="engine.js"></script>
+<script src="updates.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),N=n=>'₦'+Math.round(n).toLocaleString('en-GB');
+const store={get:()=>{try{return localStorage.getItem('mymen-me')}catch{return null}},set:v=>{try{localStorage.setItem('mymen-me',v)}catch{}}};
+const tabs=[['table','Table'],['gameweek','Gameweek'],['monthly','Monthly'],['winnings','Winnings'],['updates','Updates'],['rules','Rules']];
+$('tabs').innerHTML=tabs.map(([i,n])=>`<button role="tab" id="tab-${i}" data-t="${i}">${n}</button>`).join('');
+const show=()=>{const h=location.hash.slice(1),on=tabs.some(t=>t[0]===h)?h:'table';for(const[i]of tabs){$(i).hidden=i!==on;$('tab-'+i).setAttribute('aria-selected',i===on)}};
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(t){history.replaceState(null,'','#'+t);show()}};addEventListener('hashchange',show);show();
+const start=L=>{
+ const C=compute(L),M=L.managers,nm=m=>esc(M[m].name),row=m=>`data-m="${m}"`,name=m=>`<td class="name">${esc(M[m].team)}<small>${nm(m)}</small></td>`;
+ const live=C.now>C.done;$('fresh').textContent=`${live?`Gameweek ${C.now} is provisional until FPL confirms it. `:`Gameweek ${C.now} is final: FPL has confirmed the points. `}Updated ${L.updated}.`;
+ const o=C.overall,gap=o[0].s-o[1].s;
+ $('lead').textContent=gap?`${M[o[0].m].team} leads by ${gap} point${gap>1?'s':''} after gameweek ${C.now}`:`Level at the top after gameweek ${C.now}`;
+ // Bars show the distance between the top six, not the full totals
+ const lo=o[5].s,sp=Math.max(1,o[0].s-lo);
+ $('race').innerHTML=o.slice(0,6).map((x,i)=>`<div class="r"><b>${esc(M[x.m].team)}</b><i style="width:${30+70*(x.s-lo)/sp}%">${x.s}</i><span>${N(PRIZES.crown[i][1])}</span></div>`).join('');
+ const mv=n=>n>0?`<span class="up">▲${n}</span>`:n<0?`<span class="down">▼${-n}</span>`:'–';
+ const cash=Object.fromEntries(C.money.map(x=>[x.m,x.total]));
+ $('t-overall').innerHTML=`<table><thead><tr><th>Pos</th><th class="name">Team</th><th>Move</th><th>GW${C.now}</th><th>Total</th><th>Hits</th><th>Battles W–L</th><th>Won so far</th></tr></thead><tbody>${o.map((x,i)=>`<tr ${row(x.m)} class="${i===5?'zone':''}"><td>${x.tied?'=':''}${x.pos}</td>${name(x.m)}<td>${mv(x.move)}</td><td>${x.last}</td><td class="won">${x.s}</td><td>${x.hits}</td><td>${x.wl[0]}–${x.wl[1]}</td><td>${N(cash[x.m])}</td></tr>`).join('')}</tbody></table>`;
+ const mark=()=>document.querySelectorAll('[data-m]').forEach(e=>e.classList.toggle('me',e.dataset.m===$('me').value));
+ const gw=()=>{const W=C.weeks[$('gw').value],r=L.gws[$('gw').value].r;
+  $('gwh').textContent='Gameweek '+W.id;$('gws').textContent=W.finished?'Final. Green text shows the tie-breaker that decided a level score.':'Provisional. Positions can still change and no money is counted yet.';
+  $('glory').innerHTML=`<table><tbody>${W.glory.map(g=>`<tr ${row(g.m)}><td class="name">${esc(M[g.m].team)}<small>${g.name}</small>${g.why?`<span class="why">Ahead of the next team on ${g.why}</span>`:''}</td><td class="won">${r[g.m][0]}</td><td>${N(g.prize)}</td></tr>`).join('')}</tbody></table>`;
+  const side=(b,m)=>`<div ${row(m)} class="${b.w===m?'w':''}"><span>${esc(M[m].team)}</span><span>${net(r[m])}${r[m][1]?` <small>(${r[m][0]} − ${r[m][1]})</small>`:''}</span></div>`;
+  $('war').className=W.finished?'':'live';$('war').innerHTML=W.battles.map(b=>`<div class="b">${side(b,b.a)}${side(b,b.b)}${b.why?`<span class="why">${b.w===null?'Level on every tie-breaker, ₦500 each':'Decided on '+b.why}</span>`:''}</div>`).join('');mark()};
+ $('gw').innerHTML=C.weeks.map((w,i)=>`<option value="${i}">Gameweek ${w.id}${w.finished?'':' (provisional)'}</option>`).reverse().join('');$('gw').value=C.now-1;$('gw').onchange=gw;
+ $('months').innerHTML=C.months.filter(m=>m.started).reverse().map(m=>`<div><h3>${m.name}</h3><p class="dim">Gameweeks ${m.from} to ${m.to}. ${m.closed?'Final.':'Still open, no money counted yet.'}</p><table><tbody>${m.rows.filter(r=>r.pos<=3).map(r=>`<tr ${row(r.m)}><td class="name">${esc(M[r.m].team)}<small>${PRIZES.month[r.pos-1][0]}${r.tied?', shared':''}</small></td><td class="won">${r.s}</td><td>${N(r.prize)}</td></tr>`).join('')}</tbody></table></div>`).join('');
+ const paid=C.money.reduce((a,x)=>a+x.total,0);
+ $('paid').textContent=`${N(paid)} of ₦3,600,000 won after gameweek ${C.done}. The Crown Race pays out after gameweek 38.`;
+ $('t-money').innerHTML=`<table><thead><tr><th class="name">Team</th><th>Total</th><th>Weekly War</th><th>Gameweek Glory</th><th>Monthly</th><th>Special</th><th>Crown</th></tr></thead><tbody>${C.money.map(x=>`<tr ${row(x.m)}>${name(x.m)}<td class="won">${N(x.total)}</td>${['war','glory','month','special','crown'].map(k=>`<td>${x[k]?N(x[k]):'–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+ $('special').innerHTML=C.special.map(s=>`<div class="pz"><div><b>${s.name}</b><br><small>${s.rule} </small><br>${s.final?'Won by':'Leading:'} ${s.top.length>4?s.top.length+' teams level':s.top.map(t=>esc(M[t.m].team)).join(', ')}, ${s.top[0].s} ${s.unit}</div><b>${N(s.prize)}</b></div>`).join('');
+ $('fund').innerHTML=[...PRIZES.crown,['The Monthly Crown, 10 months: ₦10,000, ₦7,000, ₦4,000',210000],['The Weekly War, 38 weeks × 18 battles',684000],['Gameweek Glory, 38 weeks: ₦9,000, ₦6,000, ₦4,000, ₦2,000, ₦1,000',836000],['Special awards',60000]].map(([n,v])=>`<div class="pz"><span>${n}</span><b>${N(v)}</b></div>`).join('');
+ $('me').innerHTML='<option value="">Nobody</option>'+M.map((m,i)=>`<option value="${i}">${esc(m.team)}</option>`).join('');
+ const saved=M.findIndex(m=>m.team===store.get());$('me').value=saved<0?'':saved;
+ $('me').onchange=()=>{store.set(M[$('me').value]?.team||'');mark()};gw();startUpdates(L);
+};
+fetch('league.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(start).catch(()=>{$('lead').textContent='The league data did not load. Reload the page to try again.'});
+}
+</script>
+</body></html>
