@@ -5,6 +5,7 @@ GitHub runs it every hour through .github/workflows/update.yml
 """
 import json
 import os
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -152,4 +153,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        # Make the winnings file for the private Google Sheet, even if FPL was down this time
+        subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_csv.js")])
