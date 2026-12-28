@@ -96,9 +96,9 @@ function compute(L) {
     ['Chip Commander', 10000, 'Most gross points in weeks a chip was played, Wildcard included', best((t, r) => t + (r[4] ? r[0] : 0), 0), 38, 'points'],
     ['The Haul of Fame', 8000, 'Highest gross score in a single gameweek', best((t, r) => Math.max(t, r[0]), 0), 38, 'points']
   ].map(([name, prize, rule, s, end, unit]) => {
-    const top = shareOut(s, [[name, prize]]).filter(o => o.pos === 1);
+    const rank = shareOut(s, [[name, prize]]), top = rank.filter(o => o.pos === 1);
     if (done >= end) top.forEach(o => cash[o.m].special += o.prize);
-    return { name, prize, rule, unit, final: done >= end, top };
+    return { name, prize, rule, unit, final: done >= end, end, top, rank };
   });
 
   const money = all.map(m => ({ m, ...cash[m], total: Object.values(cash[m]).reduce((a, b) => a + b, 0) })).sort((a, b) => b.total - a.total);

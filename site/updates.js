@@ -4,7 +4,7 @@ function startUpdates(L) {
   const $ = i => document.getElementById(i), N = n => '₦' + Math.round(n).toLocaleString('en-GB');
   const cv = $('card'), x = cv.getContext('2d'), W = 1080, P = 56;
   const C1 = { deep: '#0f5c49', gold: '#e0b030', ink: '#12231d', dim: '#5b6b65', line: '#dbe4e0', pale: '#f3f7f5', go: '#0f6b53' };
-  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['stats', 'Captains, chips and ownership']];
+  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['stats', 'Captains, chips and ownership']];
   const M = L.managers, CHIP = { W: 'Wildcard', F: 'Free Hit', B: 'Bench Boost', T: 'Triple Captain' };
   let blob = null, words = '', file = '';
 
@@ -80,6 +80,18 @@ function startUpdates(L) {
             cols.forEach(c => put(q[c[0]] ? Math.round(q[c[0]]).toLocaleString('en-GB') : '–', c[2], t + 32, { a: 'right', z: 24, c: C1.dim }));
             put(N(q.total), W - P, t + 32, { a: 'right', z: 26, w: 800 }); rule(t + 45); }); },
         text: C.money.filter(q => q.total).map((q, i) => `${i + 1}. ${M[q.m].name}: ${N(q.total)}`) };
+    },
+    awards(C) {
+      const lead = s => s.top.length > 3 ? `${s.top.length} managers level` : s.top.map(t => M[t.m].name).join(', ');
+      // Best managers behind the leader, so the group can see who is chasing
+      const next = s => s.rank.filter(r => r.pos > 1).slice(0, 2).map(r => `${M[r.m].name} ${r.s}`).join(', ');
+      return { title: 'Special awards', sub: C.special.every(s => s.final) ? 'Final winners' : `Standings after gameweek ${C.done}`, final: true, h: C.special.length * 176,
+        body: y => C.special.forEach((s, i) => { const t = y + i * 176; box(P, t, W - 2 * P, 160, s.final ? '#fbf1d2' : C1.pale, 10);
+          put(s.name, P + 28, t + 40, { z: 26, w: 600, c: C1.go }); put(N(s.prize), W - P - 28, t + 40, { a: 'right', z: 28, w: 600, c: C1.go });
+          put(lead(s), P + 28, t + 82, { z: 34, w: 800, max: 700 }); put(`${s.top[0].s} ${s.unit}`, W - P - 28, t + 82, { a: 'right', z: 30, w: 800 });
+          put(s.final ? 'Winner' : 'Next: ' + next(s), P + 28, t + 114, { z: 22, max: 900 });
+          put(s.rule, P + 28, t + 143, { z: 21, c: C1.dim, max: 900 }); }),
+        text: C.special.map(s => `*${s.name}* (${N(s.prize)})\n${s.final ? 'Winner' : 'Leading'}: ${lead(s)}, ${s.top[0].s} ${s.unit}${s.final ? '' : `\nNext: ${next(s)}`}\n`) };
     },
     stats(C, g) {
       const s = L.gws[g].s, n = M.length, pc = v => Math.round(v / n * 100);
