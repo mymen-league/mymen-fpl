@@ -13,15 +13,17 @@ const trophyIcon = (i, px) => { const t = TROPHIES[i], z = Math.round(px * t.s);
 // Everything is worked out as it stood after the gameweek picked, so old updates can be made again.
 function startUpdates(L) {
   const $ = i => document.getElementById(i), N = n => '₦' + Math.round(n).toLocaleString('en-GB');
-  const cv = $('card'), x = cv.getContext('2d'), W = 1080, P = 56;
+  const cv = $('card'), x = cv.getContext('2d'), P = 56;
+  let W = 1080;   // picture width; the overall table is wider because it has more columns
   // Shared colours, then one theme per update: header dark to strong, curved edge, page, row stripe, first-place card.
   // light: true keeps the soft orange header instead of a dark one.
   const C1 = { gold: '#f1913b', ink: '#1e150d', dim: '#645a52', line: '#e2dacf', bar: '#ebe2d8' };
   const TH = {
     glory: { dark: '#ffdfba', strong: '#c2600f', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true },
-    war: { dark: '#0a1a3a', strong: '#1b3a70', wave: '#c9a24a', bg: '#f8f8f9', row: '#e8ebf1', hot: '#f6ecd0' },
+war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true },
     month: { dark: '#4f0420', strong: '#8c1240', wave: '#dca03a', bg: '#fef9f2', row: '#f8e9dd', hot: '#fbe6c0' },
     table: { dark: '#063d1f', strong: '#0c6035', wave: '#dcae3c', bg: '#fdfcf4', row: '#edf3e1', hot: '#fbeec4' },
+    fame: { dark: '#063d1f', strong: '#0c6035', wave: '#dcae3c', bg: '#fdfcf4', row: '#edf3e1', hot: '#fbeec4' },
     money: { dark: '#07363d', strong: '#0f5f69', wave: '#9fb3b8', bg: '#f7fafa', row: '#e3edee', hot: '#d9eaec' },
     awards: { dark: '#2b1a0e', strong: '#6b4219', wave: '#e0b030', bg: '#fcf8f1', row: '#f3e9da', hot: '#fbe9bd' },
     stats: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true } };
@@ -29,7 +31,7 @@ function startUpdates(L) {
   const COL = { war: '#1b3a70', glory: '#c2600f', month: '#8c1240', awards: '#6b4219' };
   const MEDAL = ['#f0b429', '#cfd3d6', '#d59a63'];
   let A = TH.glory.strong, T = TH.glory;
-  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['stats', 'Captains, chips and ownership']];
+  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['stats', 'Captains, chips and ownership'], ['fame', 'Hall of Fame']];
   const M = L.managers, CHIP = { W: 'Wildcard', F: 'Free Hit', B: 'Bench Boost', T: 'Triple Captain' };
   let blob = null, words = '', file = '';
 
@@ -99,24 +101,25 @@ function startUpdates(L) {
         text: rows.map(r => `${r.pos}. ${M[r.m].name} (${M[r.m].team}): ${r.s} pts, ${N(r.prize)}${r.tied ? ' (shared)' : ''}`) };
     },
     table(C) {
-      // During the season the last column is money won so far. After gameweek 38 it becomes the full final account:
-      // season prize for the finishing place + everything won along the way = final winnings.
-      const over = C.done === 38, cash = Object.fromEntries(C.money.map(q => [q.m, q])), dash = v => v ? N(v) : '–';
-      const cols = over ? [['Points', 575, o => o.s], ['Season prize', 735, o => dash(cash[o.m].crown)], ['Other winnings', 885, o => dash(cash[o.m].total - cash[o.m].crown)], ['Final winnings', W - P, o => N(cash[o.m].total)]]
-        : [['GW', 590, o => o.last], ['Hits', 670, o => o.hits], ['W–L', 770, o => o.wl.join('–')], ['Points', 875, o => o.s], ['Won so far', W - P, o => N(cash[o.m].total)]];
-      const tall = 78, low = 46, top = C.overall.filter(o => o.pos <= 6).length, at = i => i < top ? i * tall : top * tall + 14 + (i - top) * low, foot = over ? 70 : 0;
-      return { title: over ? 'Final table and winnings' : 'Overall table', sub: over ? `Season complete. ${N(C.money.reduce((a, q) => a + q.total, 0))} won in total` : `After gameweek ${C.now}, net points`, h: 50 + at(C.overall.length) + foot,
-        body: y => { put('Manager', P + (over ? 116 : 124), y + 26, { z: 21, w: 600, c: C1.dim });
-          cols.forEach(([t, px], k) => over && t.includes(' ') ? t.split(' ').forEach((q, j) => put(q, px, y + 6 + j * 24, { a: 'right', z: 21, w: 600, c: k === 3 ? A : C1.dim })) : put(t, px, y + 26, { a: 'right', z: 21, w: 600, c: k === cols.length - 1 ? A : C1.dim }));
-          C.overall.forEach((o, i) => { const big = i < top, t = y + 50 + at(i), m = t + (big ? 45 : 32), nx = P + (big ? 124 : 60);
+      // The full picture for each manager: points, then every kind of winnings, then the running total.
+      // "Won so far" becomes "Total winnings" once gameweek 38 is final.
+      const over = C.done === 38, cash = Object.fromEntries(C.money.map(q => [q.m, q])), n = v => v ? Math.round(v).toLocaleString('en-GB') : '–';
+      const cols = [['Total', 'points', 530, o => o.s, C1.ink], ['Season', 'winnings', 665, o => n(cash[o.m].crown), A], ['Weekly', 'winnings', 770, o => n(cash[o.m].glory), COL.glory], ['Monthly', 'winnings', 875, o => n(cash[o.m].month), COL.month],
+        ['H2H', 'winnings', 978, o => n(cash[o.m].war), COL.war], ['Award', 'winnings', 1080, o => n(cash[o.m].special), COL.awards], [over ? 'Total' : 'Won', over ? 'winnings' : 'so far', W - P, o => N(cash[o.m].total), A]];
+      const half = !C.special.find(q => q.end === 19).final, later = over ? 'Total winnings = season + weekly + monthly + H2H + awards' : `Season winnings are added after gameweek 38. ${half ? 'The first award, Halfway King, is added after gameweek 19.' : 'The remaining awards are added then too.'}`;
+      const tall = 78, low = 46, top = C.overall.filter(o => o.pos <= 6).length, at = i => i < top ? i * tall : top * tall + 14 + (i - top) * low;
+      return { title: over ? 'Final table and winnings' : 'Overall table', sub: over ? `Season complete. ${N(C.money.reduce((a, q) => a + q.total, 0))} won in total` : `After gameweek ${C.now}, net points`, h: 56 + at(C.overall.length) + 56,
+        body: y => { put('Manager', P + 124, y + 30, { z: 21, w: 600, c: C1.dim });
+          cols.forEach(([p, q, px, , c]) => { put(p, px, y + 8, { a: 'right', z: 21, w: 600, c }); put(q, px, y + 32, { a: 'right', z: 21, w: 600, c }); });
+          C.overall.forEach((o, i) => { const big = i < top, t = y + 56 + at(i), m = t + (big ? 45 : 32), nx = P + (big ? 124 : 60);
             if (big) card(P - 16, t, W - 2 * P + 32, tall - 8, o.pos === 1); else stripe(i, t, low);
             put(o.pos, P + 32, m, { a: 'right', z: big ? 30 : 24, w: big ? 800 : 600 });
-            if (big) { trophy(o.pos - 1, P + 80, t + 63, 58); put(M[o.m].name, nx, t + 32, { z: 27, w: 600, max: over ? 300 : 325 }); put(PRIZES.crown[o.pos - 1][0] + (over ? '' : `, ${N(o.prize)}`), nx, t + 58, { z: 20, w: 600, c: A }); }
-            else put(M[o.m].name, nx, m, { z: 24, max: over ? 370 : 400 });
-            cols.forEach(([, px, v], k) => { const end = k === cols.length - 1, pts = k === (over ? 0 : 3); put(v(o), px, m, { a: 'right', z: end || pts ? (big ? 27 : 24) : 22, w: end || pts ? 800 : 400, c: end ? A : pts ? C1.ink : C1.dim }); }); });
-          if (over) put('Final winnings = season prize + Weekly War + Gameweek Glory + Monthly Crown + special awards', W / 2, y + 50 + at(C.overall.length) + 44, { a: 'center', z: 20, c: C1.dim, max: W - 90 }); },
-        text: over ? C.overall.map(o => `${o.pos}. ${M[o.m].name}: ${o.s} pts, *${N(cash[o.m].total)}*${cash[o.m].crown ? ` (${N(cash[o.m].crown)} season prize + ${N(cash[o.m].total - cash[o.m].crown)} other winnings)` : ''}`)
-          : C.overall.map(o => `${o.pos}. ${M[o.m].name}: ${o.s} pts, ${N(cash[o.m].total)} won${o.pos <= 6 ? ` (${PRIZES.crown[o.pos - 1][0]})` : ''}`) };
+            if (big) { trophy(o.pos - 1, P + 80, t + 63, 58); put(M[o.m].name, nx, t + 32, { z: 27, w: 600, max: 285 }); put(PRIZES.crown[o.pos - 1][0], nx, t + 58, { z: 20, w: 600, c: A }); }
+            else put(M[o.m].name, nx, m, { z: 24, max: 345 });
+            cols.forEach(([, , px, v, c], k) => { const s = v(o), end = !k || k === 6; put(s, px, m, { a: 'right', z: end ? (big ? 28 : 25) : 23, w: end ? 800 : 400, c: s === '–' ? C1.dim : c }); }); });
+          put(later, W / 2, y + 56 + at(C.overall.length) + 40, { a: 'center', z: 21, c: C1.dim, max: W - 90 }); },
+        text: C.overall.map(o => { const q = cash[o.m], bits = [['season', q.crown], ['weekly', q.glory], ['monthly', q.month], ['H2H', q.war], ['awards', q.special]].filter(b => b[1]);
+          return `${o.pos}. *${M[o.m].name}*: ${o.s} pts, ${N(q.total)}${bits.length ? `\n   ${bits.map(b => `${b[0]} ${n(b[1])}`).join(', ')}` : ''}`; }) };
     },
     money(C) {
       const cols = [['war', 'War', 480], ['glory', 'Glory', 585], ['month', 'Monthly', 695], ['special', 'Awards', 795], ['crown', 'Crown', 895]].map(c => [...c, c[0] === 'crown' ? A : COL[c[0] === 'special' ? 'awards' : c[0]]]);
@@ -130,6 +133,23 @@ function startUpdates(L) {
             put(N(q.total), W - P, t + 32, { a: 'right', z: 25, w: 800 }); });
           if (later) put(later, W / 2, y + 44 + C.money.length * 46 + 34, { a: 'center', z: 20, c: C1.dim, max: W - 80 }); },
         text: [...C.money.filter(q => q.total).map((q, i) => `${i + 1}. ${M[q.m].name}: ${N(q.total)}`), ...(later ? ['', `_${later}_`] : [])] };
+    },
+    fame(C) {
+      const list = seasons(L, C), roll = honours(list).filter(h => h.at[0]), row = 46, left = P + 24;
+      const tall = s => 56 + 104 + Math.ceil((s.places.length - 1) / 2) * 74 + 26, top = 104 + roll.length * row + 40;
+      return { title: 'Hall of Fame', sub: `${list.at(-1).season} to ${list[0].season}`, final: true, h: top + list.reduce((a, s) => a + tall(s), 0),
+        body: y => {
+          put('Champions', P, y + 28, { z: 30, w: 800 }); [['Titles', 800], ['Paid places', W - P]].forEach(([t, px]) => put(t, px, y + 74, { a: 'right', z: 21, w: 600, c: C1.dim }));
+          roll.forEach((h, i) => { const t = y + 90 + i * row; stripe(i, t, row); put(h.name, P, t + 32, { z: 26, w: 600 }); for (let k = 0; k < h.at[0]; k++) trophy(0, 570 + k * 46, t + 39, 34); put(h.at[0], 800, t + 32, { a: 'right', z: 27, w: 800, c: A }); put(h.total, W - P, t + 32, { a: 'right', z: 25 }); });
+          let t = y + top;
+          for (const s of list) {
+            put(s.season, P, t + 34, { z: 32, w: 800, c: A }); t += 56;
+            const [n, team, pts] = s.places[0]; card(P, t, W - 2 * P, 92, true); trophy(0, P + 58, t + 78, 66); put(n, P + 118, t + 43, { z: 33, w: 800, max: 600 }); put(team ? `Champion, ${team}` : 'Champion', P + 118, t + 74, { z: 22, c: C1.dim }); if (pts) put(`${pts} pts`, W - P - 28, t + 57, { a: 'right', z: 28, w: 800 });
+            t += 104;
+            s.places.slice(1).forEach(([n, team, pts, pos], i) => { const px = P + (i % 2) * 492, r = t + Math.floor(i / 2) * 74, p = pos || i + 2; card(px, r, 476, 64, false); trophy(p - 1, px + 44, r + 53, 46); put(`${p}. ${n}`, px + 82, r + 29, { z: 23, w: 600, max: 380 }); put([team, pts && `${pts} pts`].filter(Boolean).join(', ') || ' ', px + 82, r + 53, { z: 18, c: C1.dim, max: 380 }); });
+            t += Math.ceil((s.places.length - 1) / 2) * 74 + 26;
+          } },
+        text: [...list.map(s => `*${s.season}*\n${s.places.map(([n, , , pos], i) => `${pos || i + 1}. ${n}`).join('\n')}\n`), '*Titles*', ...roll.map(h => `${h.name}: ${h.at[0]}`)] };
     },
     awards(C) {
       const lead = s => s.top.length > 3 ? `${s.top.length} managers level` : s.top.map(t => M[t.m].name).join(', ');
@@ -159,7 +179,7 @@ function startUpdates(L) {
 
   const draw = () => {
     const g = +$('ugw').value, kind = $('ukind').value, G = L.gws[g];
-    T = TH[kind]; A = T.strong;
+    T = TH[kind]; A = T.strong; W = kind === 'table' ? 1290 : 1080;
     const d = make[kind](compute({ ...L, gws: L.gws.slice(0, g + 1) }), g);
     $('umsg').textContent = ''; blob = null;
     cv.hidden = $('ubtns').hidden = !d;
