@@ -53,12 +53,14 @@ def all_pages(path):
         page += 1
 
 
-def manager_week(manager, gw, live, final):
-    """One manager's gameweek: [gross, hit cost, captain, vice, chip, players played], and the picks."""
+def manager_week(manager, gw, live, final, players):
+    """One manager's gameweek: [gross, hit cost, captain, vice, chip, players played,
+    captain's name, points left on the bench], and the picks."""
     d = get(f"entry/{manager}/event/{gw}/picks/", missing_ok=True)
     if d is None:
-        return [0, 0, 0, 0, "", 0], []
+        return [0, 0, 0, 0, "", 0, "", 0], []
     total = captain = vice = played = 0
+    captain_name = ""
     for p in d["picks"]:
         points, minutes = live.get(p["element"], (0, 0))
         # "multiplier" is 0 on the bench, 1 in the team, 2 for captain, 3 for Triple Captain.
@@ -69,6 +71,8 @@ def manager_week(manager, gw, live, final):
             played += 1
         if p["multiplier"] > 1:
             captain += counted
+        if p["is_captain"]:
+            captain_name = players[p["element"]]["web_name"]
         if p["is_vice_captain"]:
             vice = points
     gross = d["entry_history"]["points"]
@@ -76,7 +80,8 @@ def manager_week(manager, gw, live, final):
     if final and total != gross:
         raise SystemExit(f"Gameweek {gw}, manager {manager}: worked out {total}, FPL says {gross}")
     chip = d["active_chip"]
-    return [gross, d["entry_history"]["event_transfers_cost"], captain, vice, CHIPS.get(chip, chip or ""), played], d["picks"]
+    return [gross, d["entry_history"]["event_transfers_cost"], captain, vice, CHIPS.get(chip, chip or ""), played,
+            captain_name, d["entry_history"]["points_on_bench"]], d["picks"]
 
 
 def squad_report(squads, players):
@@ -101,7 +106,9 @@ def main():
 
     # Keep managers in their stored order, because every score is stored by position
     ids = [m["id"] for m in old["managers"]]
-    kept = {g["id"]: g for g in old["gws"] if g["finished"]}
+    # Finished gameweeks are kept as they are. Ones saved before captain names were added are collected once more
+    kept = {g["id"]: g for g in old["gws"] if g["finished"] and len(g["r"][0]) >= 8}
+    reports = {g["id"]: g["s"] for g in old["gws"] if g["finished"] and "s" in g}
     if set(ids) != set(names):
         ids, kept = list(names), {}      # someone joined or left: collect everything again
     position = {m: i for i, m in enumerate(ids)}
@@ -119,12 +126,16 @@ def main():
         live = {x["id"]: (x["stats"]["total_points"], x["stats"]["minutes"])
                 for x in get(f"event/{gw}/live/")["elements"]}
         with ThreadPoolExecutor(4) as pool:
-            weeks = list(pool.map(lambda m: manager_week(m, gw, live, final), ids))
+            weeks = list(pool.map(lambda m: manager_week(m, gw, live, final, players), ids))
         rows = [w[0] for w in weeks]
         matches = all_pages(f"leagues-h2h-matches/league/{H2H_LEAGUE}/?page={{page}}&event={gw}")
         battles = [[position[m["entry_1_entry"]], position[m["entry_2_entry"]]] for m in matches]
-        gws.append({"id": gw, "finished": final, "battles": battles, "r": rows,
-                    "s": squad_report([w[1] for w in weeks], players)})
+        report = reports.get(gw)
+        if report is None:
+            report = squad_report([w[1] for w in weeks], players)
+            if not e["is_current"]:
+                report["mav"] = []      # FPL only gives today's ownership, so it would be wrong for an old week
+        gws.append({"id": gw, "finished": final, "battles": battles, "r": rows, "s": report})
         print(f"Gameweek {gw}: {'final' if final else 'provisional'}")
 
     # Safety check: never replace a full season with less (FPL resets every summer)
