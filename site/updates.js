@@ -27,7 +27,7 @@ function startUpdates(L) {
     money: { dark: '#07363d', strong: '#0f5f69', wave: '#9fb3b8', bg: '#f7fafa', row: '#e3edee', hot: '#d9eaec' },
     awards: { dark: '#2b1a0e', strong: '#6b4219', wave: '#e0b030', bg: '#fcf8f1', row: '#f3e9da', hot: '#fbe9bd' },
     stats: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true } };
-  TH.lines = TH.war; TH.review = TH.stats; TH.race = TH.table;
+  TH.lines = TH.war; TH.review = { dark: '#03497a', strong: '#0284c7', wave: '#f5b82e', bg: '#f5fafd', row: '#e3f2fb', hot: '#fdeeb9', value: '#c2500a', name: '#03497a', note: '#4d6b80' }; TH.race = TH.table;
   // Money column colours, the same as the prize colours on the page
   const COL = { war: '#1b3a70', glory: '#c2600f', month: '#8c1240', awards: '#6b4219' };
   const MEDAL = ['#f0b429', '#cfd3d6', '#d59a63'];
@@ -178,23 +178,23 @@ function startUpdates(L) {
         ['Best chip', used.length ? `${ch} pts` : 'None', used.length ? who(chM) : 'No chips played', used.length ? [...new Set(chM.map(m => CHIP[r[m][4]]))].join(', ') : ' '], ...(hasBench ? [['Left on the bench', `${be} pts`, who(beM), 'Points that did not count']] : [])];
       return { title: 'Gameweek review', sub: `Gameweek ${G.id}, the best and worst of it`, h: Math.ceil(items.length / 2) * 176,
         body: y => items.forEach(([t, v, n, d], i) => { const px = P + (i % 2) * 492, q = y + Math.floor(i / 2) * 176; card(px, q, 476, 160, !i);
-          put(t, px + 28, q + 40, { z: 23, w: 600, c: A }); put(v, px + 28, q + 86, { z: 40, w: 800 }); put(n, px + 28, q + 117, { z: 23, w: 600, max: 425 }); put(d, px + 28, q + 143, { z: 19, c: C1.dim, max: 425 }); }),
+          put(t, px + 28, q + 40, { z: 23, w: 600, c: '#0273ae' }); put(v, px + 28, q + 86, { z: 40, w: 800, c: T.value }); put(n, px + 28, q + 117, { z: 23, w: 600, c: T.name, max: 425 }); put(d, px + 28, q + 143, { z: 19, c: T.note, max: 425 }); }),
         text: items.map(([t, v, n, d]) => `*${t}:* ${n}, ${v}${/chip|captain/i.test(t) && d.trim() ? ` (${d})` : ''}`) };
     },
     race(C, g) {
       // Points behind the leader, week by week, for today's top six. The leader's line runs along the top.
       const six = C.overall.slice(0, 6), LINE = ['#0c6035', '#e0702a', '#2a5fb0', '#c0304f', '#b8860b', '#0095a8'], sum = M.map(() => 0), back = six.map(() => []);
       for (let k = 0; k <= g; k++) { L.gws[k].r.forEach((r, m) => sum[m] += net(r)); const best = Math.max(...sum); six.forEach((o, i) => back[i].push(best - sum[o.m])); }
-      const most = Math.max(20, ...back.flat()), step = most > 150 ? 50 : most > 60 ? 20 : 10, end = Math.ceil(most / step) * step, hgt = 760;
-      return { title: 'Title race', sub: `Points behind the leader, gameweeks 1 to ${L.gws[g].id}`, h: hgt + 100,
-        body: y => { const l = P + 60, rt = W - 330, tp = y + 30, X = k => g ? l + (rt - l) * k / g : l, Y = v => tp + hgt * v / end;
-          for (let v = 0; v <= end; v += step) { x.fillStyle = C1.line; x.fillRect(l, Y(v) - 1, rt - l, v ? 1.5 : 3); put(v ? `−${v}` : 'Leader', l - 12, Y(v) + 7, { a: 'right', z: v ? 20 : 18, c: C1.dim }); }
-          const every = g > 20 ? 4 : g > 9 ? 2 : 1; for (let k = 0; k <= g; k++) if ((g - k) % every === 0) put(L.gws[k].id, X(k), tp + hgt + 34, { a: 'center', z: 20, c: C1.dim });
-          put('Gameweek', (l + rt) / 2, tp + hgt + 66, { a: 'center', z: 20, c: C1.dim });
-          let prev = -99; six.map((o, i) => ({ o, i, at: Y(back[i][g]) })).reverse().forEach(({ i }) => { x.strokeStyle = LINE[i]; x.lineWidth = 5; x.lineJoin = 'round'; x.beginPath(); back[i].forEach((v, k) => k ? x.lineTo(X(k), Y(v)) : x.moveTo(X(k), Y(v))); x.stroke(); });
-          six.forEach((o, i) => { const at = Y(back[i][g]), ly = prev = Math.max(at, prev + 62); x.strokeStyle = C1.line; x.lineWidth = 2; x.beginPath(); x.moveTo(rt + 10, at); x.lineTo(rt + 34, ly); x.stroke();
-            x.beginPath(); x.arc(rt, at, 9, 0, 7); x.fillStyle = LINE[i]; x.fill(); x.strokeStyle = T.bg; x.lineWidth = 3; x.stroke(); box(rt + 38, ly - 14, 8, 44, LINE[i], 4);
-            put(M[o.m].name, rt + 56, ly + 5, { z: 23, w: 600, max: 215 }); put(back[i][g] ? `${o.s} pts, ${back[i][g]} behind` : `${o.s} pts, leader`, rt + 56, ly + 30, { z: 18, c: C1.dim, max: 215 }); }); },
+      const most = Math.max(20, ...back.flat()), step = most > 150 ? 50 : most > 60 ? 20 : 10, end = Math.ceil(most / step) * step, hgt = 900;
+      return { title: 'Title race', sub: `Points behind the leader, gameweeks 1 to ${L.gws[g].id}`, h: hgt + 110,
+        body: y => { const l = P + 84, rt = W - 430, tp = y + 30, X = k => g ? l + (rt - l) * k / g : l, Y = v => tp + hgt * v / end;
+          for (let v = 0; v <= end; v += step) { x.fillStyle = C1.line; x.fillRect(l, Y(v) - 1, rt - l, v ? 1.5 : 3); put(v ? `−${v}` : 'Leader', l - 14, Y(v) + 9, { a: 'right', z: 25, c: C1.dim }); }
+          const every = g > 24 ? 2 : 1; for (let k = 0; k <= g; k++) if ((g - k) % every === 0) put(L.gws[k].id, X(k), tp + hgt + 40, { a: 'center', z: 25, c: C1.dim });
+          put('Gameweek', (l + rt) / 2, tp + hgt + 80, { a: 'center', z: 25, c: C1.dim });
+          let prev = -99; six.map((o, i) => ({ o, i, at: Y(back[i][g]) })).reverse().forEach(({ i }) => { x.strokeStyle = LINE[i]; x.lineWidth = 7; x.lineJoin = 'round'; x.beginPath(); back[i].forEach((v, k) => k ? x.lineTo(X(k), Y(v)) : x.moveTo(X(k), Y(v))); x.stroke(); });
+          six.forEach((o, i) => { const at = Y(back[i][g]), ly = prev = Math.max(at, prev + 82); x.strokeStyle = C1.line; x.lineWidth = 2; x.beginPath(); x.moveTo(rt + 10, at); x.lineTo(rt + 34, ly); x.stroke();
+            x.beginPath(); x.arc(rt, at, 12, 0, 7); x.fillStyle = LINE[i]; x.fill(); x.strokeStyle = T.bg; x.lineWidth = 3; x.stroke(); box(rt + 38, ly - 22, 10, 62, LINE[i], 5);
+            put(M[o.m].name, rt + 62, ly + 4, { z: 31, w: 600, max: 310 }); put(back[i][g] ? `${o.s} pts, ${back[i][g]} behind` : `${o.s} pts, leader`, rt + 62, ly + 37, { z: 25, c: C1.dim, max: 310 }); }); },
         text: six.map((o, i) => `${o.pos}. ${M[o.m].name}: ${o.s} pts${back[i][g] ? `, ${back[i][g]} behind` : ', leader'}`) };
     },
     awards(C) {
@@ -226,7 +226,7 @@ function startUpdates(L) {
   // Draws one update on the canvas. Returns false when there is nothing to show.
   const paint = (kind, g) => {
     const G = L.gws[g];
-    T = TH[kind]; A = T.strong; W = kind === 'table' ? 1290 : 1080;
+    T = TH[kind]; A = T.strong; W = { table: 1290, race: 1760 }[kind] || 1080;
     const d = make[kind](compute({ ...L, gws: L.gws.slice(0, g + 1) }), g);
     if (!d) return false;
     const live = !d.final && (d.live || !G.finished), H = 290 + d.h + 130, pill = d.pill || 'Provisional';
