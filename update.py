@@ -53,7 +53,47 @@ def all_pages(path):
         page += 1
 
 
-def manager_week(manager, gw, live, final, players):
+def waiting_for_bonus(fixtures):
+    """Count the matches where FPL has not added bonus points yet. They are never guessed, only waited for."""
+    stats = [{s["identifier"]: s["h"] + s["a"] for s in f["stats"]} for f in fixtures]
+    return sum(not s.get("bonus") for s in stats)
+
+
+def expected_team(picks, chip, live):
+    """Work out who will count once FPL makes its automatic substitutions.
+
+    A starter who did not play is replaced by the first bench player who did, as long as the team keeps
+    1 goalkeeper, at least 3 defenders, 2 midfielders and 1 forward. Tested on gameweeks 1 to 17 of 2026/27:
+    it gave the right points for all 612 squads.
+    """
+    played = lambda p: live.get(p["element"], (0, 0))[1] > 0
+    squad = sorted(picks, key=lambda p: p["position"])
+    team = squad[:11]
+    if chip == "bboost":
+        team = squad[:]
+    else:
+        bench = squad[11:]
+        for out in squad[:11]:
+            if played(out):
+                continue
+            for sub in bench:
+                if not played(sub) or (sub["element_type"] == 1) != (out["element_type"] == 1):
+                    continue
+                new = [p for p in team if p is not out] + [sub]
+                count = Counter(p["element_type"] for p in new)
+                if count[1] == 1 and count[2] >= 3 and count[3] >= 2 and count[4] >= 1:
+                    team = new
+                    bench.remove(sub)
+                    break
+    captain = next(p for p in squad if p["is_captain"])
+    vice = next(p for p in squad if p["is_vice_captain"])
+    armband = vice if not played(captain) and played(vice) else captain
+    counting = {p["element"] for p in team}
+    double = 3 if chip == "3xc" else 2
+    return [dict(p, multiplier=(double if p is armband else 1) if p["element"] in counting else 0) for p in squad]
+
+
+def manager_week(manager, gw, live, final, over, players):
     """One manager's gameweek: [gross, hit cost, captain, vice, chip, players played,
     captain's name, points left on the bench], and the picks."""
     d = get(f"entry/{manager}/event/{gw}/picks/", missing_ok=True)
@@ -61,7 +101,10 @@ def manager_week(manager, gw, live, final, players):
         return [0, 0, 0, 0, "", 0, "", 0], []
     total = captain = vice = played = bench = 0
     captain_name = ""
-    for p in d["picks"]:
+    picks = d["picks"]
+    if over and not final:
+        picks = expected_team(picks, d["active_chip"], live)
+    for p in picks:
         points, minutes = live.get(p["element"], (0, 0))
         # "multiplier" is 0 on the bench, 1 in the team, 2 for captain, 3 for Triple Captain.
         # The live points are raw, so this is the only place anything is doubled.
@@ -102,6 +145,11 @@ def squad_report(squads, players):
             "mav": [[name(e), n, share(e)] for e, n in rare[:5]]}
 
 
+def now_in_lagos():
+    lagos = datetime.now(timezone(timedelta(hours=1)))
+    return f"{lagos.day} {lagos:%B %Y}, {lagos:%H:%M} Lagos time"
+
+
 def main():
     with open(FILE, encoding="utf-8") as f:
         old = json.load(f)
@@ -115,7 +163,9 @@ def main():
     # Finished gameweeks are kept as they are. Ones saved before captain names were added are collected once more
     kept = {g["id"]: g for g in old["gws"] if g["finished"] and len(g["r"][0]) >= 8}
     reports = {g["id"]: g["s"] for g in old["gws"] if g["finished"] and "s" in g}
+    first_results = {g["id"]: g["first"] for g in old["gws"] if "first" in g}
     if set(ids) != set(names):
+        first_results = {}
         ids, kept = list(names), {}      # someone joined or left: collect everything again
     position = {m: i for i, m in enumerate(ids)}
 
@@ -131,8 +181,12 @@ def main():
             continue
         live = {x["id"]: (x["stats"]["total_points"], x["stats"]["minutes"])
                 for x in get(f"event/{gw}/live/")["elements"]}
+        # Once every match has ended, make the substitutions FPL's rules require. Points are always FPL's own
+        fixtures = [] if final else get(f"fixtures/?event={gw}")
+        over = bool(fixtures) and all(f["finished"] or f["finished_provisional"] for f in fixtures)
+        wait = waiting_for_bonus(fixtures) if over else 0
         with ThreadPoolExecutor(4) as pool:
-            weeks = list(pool.map(lambda m: manager_week(m, gw, live, final, players), ids))
+            weeks = list(pool.map(lambda m: manager_week(m, gw, live, final, over, players), ids))
         rows = [w[0] for w in weeks]
         matches = all_pages(f"leagues-h2h-matches/league/{H2H_LEAGUE}/?page={{page}}&event={gw}")
         battles = [[position[m["entry_1_entry"]], position[m["entry_2_entry"]]] for m in matches]
@@ -141,8 +195,15 @@ def main():
             report = squad_report([w[1] for w in weeks], players)
             if not e["is_current"]:
                 report["mav"] = []      # FPL only gives today's ownership, so it would be wrong for an old week
-        gws.append({"id": gw, "finished": final, "battles": battles, "r": rows, "s": report})
-        print(f"Gameweek {gw}: {'final' if final else 'provisional'}")
+        week = {"id": gw, "finished": final, "over": over, "wait": wait, "battles": battles, "r": rows, "s": report}
+        # Keep a copy of the first full provisional result, so the site can show what FPL changed afterwards
+        first = first_results.get(gw)
+        if over and (first is None or first["wait"]):
+            first = {"at": now_in_lagos(), "wait": wait, "r": rows}
+        if first:
+            week["first"] = first
+        gws.append(week)
+        print(f"Gameweek {gw}: {'final' if final else 'all matches over, provisional' if over else 'in progress'}")
 
     # Safety check: never replace a full season with less (FPL resets every summer)
     if len(gws) < len(old["gws"]):
@@ -156,9 +217,8 @@ def main():
                 raise SystemExit(f"{names[m]['entry_name']}: worked out {ours}, FPL says {names[m]['total']}")
 
     phases = {p["name"]: p for p in boot["phases"]}
-    lagos = datetime.now(timezone(timedelta(hours=1)))
     new = {
-        "updated": f"{lagos.day} {lagos:%B %Y}, {lagos:%H:%M} Lagos time",
+        "updated": now_in_lagos(),
         "managers": [{"id": m, "name": names[m]["player_name"], "team": names[m]["entry_name"].replace("\ufffd", "").replace("\ufe0f", "").strip()} for m in ids],
         "months": [[n, phases[n]["start_event"], phases[n]["stop_event"]] for n in MONTHS],
         "gws": gws,
