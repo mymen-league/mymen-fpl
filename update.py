@@ -59,7 +59,7 @@ def manager_week(manager, gw, live, final, players):
     d = get(f"entry/{manager}/event/{gw}/picks/", missing_ok=True)
     if d is None:
         return [0, 0, 0, 0, "", 0, "", 0], []
-    total = captain = vice = played = 0
+    total = captain = vice = played = bench = 0
     captain_name = ""
     for p in d["picks"]:
         points, minutes = live.get(p["element"], (0, 0))
@@ -67,6 +67,8 @@ def manager_week(manager, gw, live, final, players):
         # The live points are raw, so this is the only place anything is doubled.
         counted = points * p["multiplier"]
         total += counted
+        if p["multiplier"] == 0:
+            bench += points
         if p["multiplier"] > 0 and minutes > 0:
             played += 1
         if p["multiplier"] > 1:
@@ -75,13 +77,17 @@ def manager_week(manager, gw, live, final, players):
             captain_name = players[p["element"]]["web_name"]
         if p["is_vice_captain"]:
             vice = points
-    gross = d["entry_history"]["points"]
+    # While games are on, FPL is slow to update each manager's own total, but the players' points are live.
+    # So a gameweek in progress uses our own sum. A final one uses FPL's total and must match it.
+    gross = d["entry_history"]["points"] if final else total
+    if final:
+        bench = d["entry_history"]["points_on_bench"]
     # Safety check: our sum must equal the score FPL shows
     if final and total != gross:
         raise SystemExit(f"Gameweek {gw}, manager {manager}: worked out {total}, FPL says {gross}")
     chip = d["active_chip"]
     return [gross, d["entry_history"]["event_transfers_cost"], captain, vice, CHIPS.get(chip, chip or ""), played,
-            captain_name, d["entry_history"]["points_on_bench"]], d["picks"]
+            captain_name, bench], d["picks"]
 
 
 def squad_report(squads, players):
