@@ -34,7 +34,9 @@ function startUpdates(L) {
   let A = TH.glory.strong, T = TH.glory;
   const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['review', 'Gameweek review'], ['lines', 'This week\'s battles'], ['race', 'Title race'], ['stats', 'Captains, chips and ownership'], ['fame', 'Hall of Fame']];
   const M = L.managers, CHIP = { W: 'Wildcard', F: 'Free Hit', B: 'Bench Boost', T: 'Triple Captain' };
-  let blob = null, words = '', file = '', person = 0;
+  let blob = null, words = '', file = '', person = 0, prov = false;
+  // A gameweek whose matches are all over is worked out as if final, and every image says Provisional
+  const asOf = g => ({ ...L, gws: L.gws.slice(0, g + 1).map(G => G.over && !G.finished ? { ...G, finished: true } : G) });
 
   // Small drawing helpers
   const font = (size, weight = 400) => { x.font = `${weight} ${size}px Archivo, Arial, sans-serif`; };
@@ -89,8 +91,8 @@ function startUpdates(L) {
     },
     month(C, g) {
       const id = L.gws[g].id, m = C.months.find(q => id >= q.from && id <= q.to), rows = m.rows.filter(r => r.pos <= 3);
-      const all = m.to - m.from + 1, say = m.closed ? `final, ${all} of ${all} gameweeks played, net points` : `${Math.max(0, C.done - m.from + 1)} of ${all} gameweeks played, net points`;
-      return { title: 'The Monthly Crown', sub: `${m.name}, ${say}`, live: !m.closed, pill: `Settled after GW${m.to}`, h: Math.max(1, rows.length) * 134,
+      const all = m.to - m.from + 1, say = m.closed && !prov ? `final, ${all} of ${all} gameweeks played, net points` : `${Math.max(0, C.done - m.from + 1)} of ${all} gameweeks played, net points`;
+      return { title: 'The Monthly Crown', sub: `${m.name}, ${say}`, live: !m.closed, pill: m.closed || prov ? 'Provisional' : `Settled after GW${m.to}`, h: Math.max(1, rows.length) * 134,
         body: y => rows.forEach((r, i) => {
           const t = y + i * 134; card(P, t, W - 2 * P, 118, r.pos === 1);
           disc(r.pos, P + 48, t + 59, 32);
@@ -249,11 +251,11 @@ function startUpdates(L) {
 
   // Draws one update on the canvas. Returns false when there is nothing to show.
   const paint = (kind, g) => {
-    const G = L.gws[g];
+    const G = L.gws[g]; prov = !!G.over && !G.finished;
     T = TH[kind]; A = T.strong; W = { table: 1290, race: 1760, person: 1240 }[kind] || 1080;
-    const d = make[kind](compute({ ...L, gws: L.gws.slice(0, g + 1) }), g);
+    const d = make[kind](compute(asOf(g)), g);
     if (!d) return false;
-    const live = !d.final && (d.live || !G.finished), H = 290 + d.h + 130, pill = d.pill || 'Provisional';
+    const live = prov ? !['lines', 'fame'].includes(kind) : !d.final && (d.live || !G.finished), H = 290 + d.h + 130, pill = d.pill || 'Provisional';
     cv.width = W; cv.height = H; box(0, 0, W, H, T.bg);
     const shade = x.createLinearGradient(0, 0, W, 220); shade.addColorStop(0, T.dark); shade.addColorStop(1, T.light ? '#fff6ea' : T.strong);
     if (T.light) { x.fillStyle = shade; x.fillRect(0, 0, W, 220); box(0, 0, W, 16, T.wave); box(0, 218, W, 4, T.wave); } else { wave(236, 0, T.wave); wave(222, 0, shade); }
@@ -262,8 +264,43 @@ function startUpdates(L) {
     if (live) { font(26, 600); const pw = x.measureText(pill).width + 44; box(W - P - pw, 40, pw, 46, C1.gold, 23); put(pill, W - P - pw / 2, 72, { a: 'center', z: 26, w: 600, c: '#1b1a10' }); }
     d.body(290); if (!T.light) { wave(H - 96, H, T.wave); wave(H - 82, H, shade); } else box(P, H - 78, W - 2 * P, 2, C1.line);
     put('MyMen FPL', P, H - 28, { z: 23, w: 600, c: T.light ? A : '#f7e2a6' }); put(`Updated ${L.updated}`, W - P, H - 28, { a: 'right', z: 22, c: T.light ? C1.dim : '#fff' });
-    words = [`*MyMen FPL: ${d.title}*`, d.sub + (live ? ' (provisional)' : ''), '', ...d.text].join('\n').trim();
+    words = [`*MyMen FPL: ${d.title}*`, d.sub + (live ? ' (provisional)' : ''), '', ...d.text, ...(prov && live ? ['', '_Provisional: FPL may still make small changes._'] : [])].join('\n').trim();
     file = `mymen-gw${G.id}-${kind}.png`; cv.setAttribute('aria-label', words); return true;
+  };
+  // Every image in the weekly pack for one gameweek
+  const packList = G => ['glory', 'war', ...(L.months.some(m => m[2] === G.id) ? ['month'] : []), ...([19, 38].includes(G.id) ? ['awards'] : []), 'table', 'review', ...(G.id === 38 ? ['fame'] : [])];
+  // Compares the first full provisional result with the points as they stand now.
+  // Returns null when there is no provisional copy, otherwise what changed and which images to share again.
+  const changes = g => {
+    const G = L.gws[g]; if (!G.first || !(G.finished || G.over)) return null;
+    const keep = prov, list = packList(G).filter(k => k !== 'fame');
+    const look = () => { const C = compute(asOf(g)); return { C, text: Object.fromEntries(list.map(k => { const d = make[k](C, g); return [k, d ? d.text.join('\n') : '']; })) }; };
+    let was, now;
+    prov = false;
+    try { L.gws[g] = { ...G, r: G.first.r }; was = look(); L.gws[g] = G; now = look(); } finally { L.gws[g] = G; prov = keep; }
+    const out = [], old = G.first.r, name = m => M[m].name, place = p => ['1st', '2nd', '3rd'][p - 1] || p + 'th';
+    was.C.weeks[g].glory.forEach((q, i) => { const n = now.C.weeks[g].glory[i]; if (n.m !== q.m) out.push(`Gameweek Glory ${place(i + 1)}: now ${name(n.m)}, was ${name(q.m)}`); });
+    was.C.weeks[g].battles.forEach((b, i) => { const n = now.C.weeks[g].battles[i], who = w => w === null ? 'a split' : name(w); if (n.w !== b.w) out.push(`${name(b.a)} v ${name(b.b)}: now ${who(n.w)}, was ${who(b.w)}`); });
+    if (list.includes('month')) {
+      const top = C => { const m = C.months.find(q => q.to === G.id); return m.rows.filter(r => r.pos <= 3).map(r => `${place(r.pos)} ${name(r.m)}`).join(', '); };
+      if (top(was.C) !== top(now.C)) out.push(`Monthly Crown: now ${top(now.C)}. It was ${top(was.C)}`);
+    }
+    const pos = C => Object.fromEntries(C.overall.map(o => [o.m, o.pos])), a = pos(was.C), b = pos(now.C);
+    now.C.overall.forEach(o => { if (a[o.m] !== b[o.m]) out.push(`Overall table: ${name(o.m)} is now ${place(b[o.m])}, was ${place(a[o.m])}`); });
+    if (list.includes('awards')) now.C.special.forEach((s, i) => { const t = q => q.top.map(o => name(o.m)).join(' and '); if (t(s) !== t(was.C.special[i])) out.push(`${s.name}: now ${t(s)}, was ${t(was.C.special[i])}`); });
+    const scores = G.r.map((r, m) => r[0] - old[m][0] ? `${name(m)}: ${r[0]}, was ${old[m][0]}` : '').filter(Boolean);
+    const again = list.filter(k => was.text[k] !== now.text[k]).map(k => kinds.find(q => q[0] === k)[1]);
+    return { out, scores, again, same: !out.length && !scores.length && !again.length };
+  };
+  const showChanges = () => {
+    const g = +$('ugw').value, G = L.gws[g], c = changes(g), box = $('diff'); box.hidden = !c; if (!c) return;
+    const add = (tag, text, to = box) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
+    box.replaceChildren(); add('b', G.finished ? 'Final against provisional' : 'Changes since the first provisional results');
+    add('p', c.same ? G.finished ? 'No change. What you shared still stands.' : 'No change so far.' : c.out.length ? 'These results changed:' : 'No winner or table position changed, only the details below.');
+    if (c.out.length) { const u = add('ul', ''); c.out.forEach(t => add('li', t, u)); }
+    if (c.scores.length) { add('p', 'Points that changed:'); const u = add('ul', ''); c.scores.forEach(t => add('li', t, u)); }
+    if (c.again.length) add('p', `Share again: ${c.again.join(', ')}.`);
+    add('small', `Compared with the scores saved on ${G.first.at}.`);
   };
   const canShare = files => { try { return !window.claude && !!navigator.canShare?.({ files }); } catch { return false; } };
   const asFile = (b, n) => new File([b], n, { type: 'image/png' });
@@ -275,13 +312,13 @@ function startUpdates(L) {
   };
 
   $('ukind').innerHTML = kinds.map(k => `<option value="${k[0]}">${k[1]}</option>`).join('');
-  $('ugw').innerHTML = L.gws.map((G, i) => `<option value="${i}">Gameweek ${G.id}${G.finished ? '' : ' (provisional)'}</option>`).reverse().join('');
+  $('ugw').innerHTML = L.gws.map((G, i) => `<option value="${i}">Gameweek ${G.id}${G.finished ? '' : G.over ? ' (provisional)' : ' (in progress)'}</option>`).reverse().join('');
   // Start on the latest finished gameweek, which is the one to announce
-  const last = L.gws.map(G => G.finished).lastIndexOf(true); $('ugw').value = Math.max(0, last);
-  $('ugw').onchange = draw;
+  const last = L.gws.map(G => !!(G.finished || G.over)).lastIndexOf(true); $('ugw').value = Math.max(0, last);
+  $('ugw').onchange = () => { draw(); showChanges(); };
   // This week's battles opens on the gameweek being played; everything else on the last finished one
   let kindWas = '';
-  $('ukind').onchange = () => { const k = $('ukind').value; if (k === 'lines') $('ugw').value = L.gws.length - 1; else if (kindWas === 'lines') $('ugw').value = Math.max(0, last); kindWas = k; draw(); };
+  $('ukind').onchange = () => { const k = $('ukind').value; if (k === 'lines') $('ugw').value = L.gws.length - 1; else if (kindWas === 'lines') $('ugw').value = Math.max(0, last); kindWas = k; draw(); showChanges(); };
   $('usave').hidden = !!window.claude;     // Claude's preview blocks downloads; the GitHub page allows them
   const save = (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
   $('usave').onclick = () => { if (blob) save(blob, file); };
@@ -292,25 +329,29 @@ function startUpdates(L) {
   $('upack').onclick = async () => {
     const g = +$('ugw').value, G = L.gws[g];
     $('pack').hidden = true;
-    if (!G.finished) { $('pmsg').textContent = `Gameweek ${G.id} is not final yet. Pick a finished gameweek, or wait until FPL confirms this one.`; return; }
+    if (!G.finished && !G.over) { $('pmsg').textContent = `Gameweek ${G.id} still has matches to play. Refresh the scores after the last one, then try again.`; return; }
     $('pmsg').textContent = 'Making the images…'; $('upack').disabled = true;
-    const list = ['glory', 'war', ...(L.months.some(m => m[2] === G.id) ? ['month'] : []), ...([19, 38].includes(G.id) ? ['awards'] : []), 'table', 'review', ...(G.id === 38 ? ['fame'] : [])];
+    const list = packList(G);
     pack = [];
     for (const k of list) if (paint(k, g)) { const n = file, t = kinds.find(q => q[0] === k)[1], b = await new Promise(f => cv.toBlob(f, 'image/png')); pack.push({ n: `${pack.length + 1}-${n}`, t, b }); }
     draw();
     $('plist').replaceChildren(...pack.map(p => { const f = document.createElement('figure'), i = new Image(), c = document.createElement('figcaption'); i.src = URL.createObjectURL(p.b); i.alt = p.t; c.textContent = p.t; f.append(i, c); return f; }));
     $('pshare').hidden = !canShare(pack.map(p => asFile(p.b, p.n))); $('psave').hidden = !!window.claude;
-    $('pmsg').textContent = `${pack.length} images ready for gameweek ${G.id}.`; $('pack').hidden = false; $('upack').disabled = false;
+    $('pmsg').textContent = `${pack.length} images ready for gameweek ${G.id}${prov ? ', marked Provisional' : ''}.${G.wait ? ` FPL has not added bonus points for ${G.wait} match${G.wait > 1 ? 'es' : ''} yet, so scores can still go up. Best to wait and refresh.` : ''}`; $('pack').hidden = false; $('upack').disabled = false;
   };
   $('pshare').onclick = () => navigator.share({ files: pack.map(p => asFile(p.b, p.n)) }).catch(() => {});
   $('psave').onclick = async () => { for (const p of pack) { save(p.b, p.n); await new Promise(f => setTimeout(f, 500)); } $('pmsg').textContent = 'Saved. If your browser asks to allow several downloads, choose Allow.'; };
   $('ucopy').onclick = () => navigator.clipboard.writeText(words).then(() => { $('umsg').textContent = 'Copied. Paste it into WhatsApp.'; }, () => { $('umsg').textContent = 'Your browser blocked copying. Use the image instead.'; });
   // Used by the Managers tab: makes one person's statement, then puts the Updates picture back
-  const statement = m => new Promise(done => {
-    person = m; paint('person', L.gws.length - 1);
-    const text = words, name = `mymen-statement-${M[m].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+  const statement = (m, g) => new Promise(done => {
+    person = m; paint('person', g);
+    const text = words, name = `mymen-gw${L.gws[g].id}-statement-${M[m].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
     cv.toBlob(b => done({ blob: b, text, name, file: asFile(b, name), share: canShare([asFile(b, name)]) }), 'image/png'); draw();
   });
-  draw(); const ready = Promise.all([400, 600, 800].map(w => document.fonts.load(`${w} 30px Archivo`))).then(draw, () => {});
+  draw(); showChanges();
+  // The gold bar says straight away whether the newest gameweek changed after the provisional results
+  const now = L.gws.length - 1, c = L.gws[now].finished ? changes(now) : null;
+  if (c) $('fresh').textContent += c.same ? ' No change from the provisional results.' : ' Something changed since the provisional results: see the Updates tab.';
+  const ready = Promise.all([400, 600, 800].map(w => document.fonts.load(`${w} 30px Archivo`))).then(draw, () => {});
   return { statement, save, ready };
 }
