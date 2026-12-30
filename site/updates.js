@@ -27,14 +27,14 @@ function startUpdates(L) {
     money: { dark: '#07363d', strong: '#0f5f69', wave: '#9fb3b8', bg: '#f7fafa', row: '#e3edee', hot: '#d9eaec' },
     awards: { dark: '#2b1a0e', strong: '#6b4219', wave: '#e0b030', bg: '#fcf8f1', row: '#f3e9da', hot: '#fbe9bd' },
     stats: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true } };
-  TH.lines = TH.war; TH.review = { dark: '#03497a', strong: '#0284c7', wave: '#f5b82e', bg: '#f5fafd', row: '#e3f2fb', hot: '#fdeeb9', value: '#c2500a', name: '#03497a', note: '#4d6b80' }; TH.race = TH.table;
+  TH.lines = TH.war; TH.review = { dark: '#03497a', strong: '#0284c7', wave: '#f5b82e', bg: '#f5fafd', row: '#e3f2fb', hot: '#fdeeb9', value: '#c2500a', name: '#03497a', note: '#4d6b80' }; TH.race = TH.table; TH.person = TH.table;
   // Money column colours, the same as the prize colours on the page
   const COL = { war: '#1b3a70', glory: '#c2600f', month: '#8c1240', awards: '#6b4219' };
   const MEDAL = ['#f0b429', '#cfd3d6', '#d59a63'];
   let A = TH.glory.strong, T = TH.glory;
   const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['review', 'Gameweek review'], ['lines', 'This week\'s battles'], ['race', 'Title race'], ['stats', 'Captains, chips and ownership'], ['fame', 'Hall of Fame']];
   const M = L.managers, CHIP = { W: 'Wildcard', F: 'Free Hit', B: 'Bench Boost', T: 'Triple Captain' };
-  let blob = null, words = '', file = '';
+  let blob = null, words = '', file = '', person = 0;
 
   // Small drawing helpers
   const font = (size, weight = 400) => { x.font = `${weight} ${size}px Archivo, Arial, sans-serif`; };
@@ -123,17 +123,20 @@ function startUpdates(L) {
           return `${o.pos}. *${M[o.m].name}*: ${o.s} pts, ${N(q.total)}${bits.length ? `\n   ${bits.map(b => `${b[0]} ${n(b[1])}`).join(', ')}` : ''}`; }) };
     },
     money(C) {
-      const cols = [['war', 'War', 480], ['glory', 'Glory', 585], ['month', 'Monthly', 695], ['special', 'Awards', 795], ['crown', 'Crown', 895]].map(c => [...c, c[0] === 'crown' ? A : COL[c[0] === 'special' ? 'awards' : c[0]]]);
-      const paid = C.money.reduce((a, q) => a + q.total, 0), half = !C.special.find(s => s.end === 19).final;
-      const later = C.done < 38 ? (half ? 'Halfway King is added after gameweek 19. ' : '') + 'The other awards and the Crown Race are added after gameweek 38.' : '';
-      return { title: 'Season winnings', sub: `${N(paid)} won after gameweek ${C.done}`, final: true, h: 44 + C.money.length * 46 + (later ? 44 : 0),
+      // What each manager won along the way. The season prizes for 1st to 6th are left out on purpose:
+      // they belong to the Overall table, which is the final update of the season.
+      const list = C.money.map(q => ({ ...q, sum: q.total - q.crown })).sort((a, b) => b.sum - a.sum);
+      const cols = [['war', 'War', 540], ['glory', 'Glory', 660], ['month', 'Monthly', 780], ['special', 'Awards', 890]].map(c => [...c, COL[c[0] === 'special' ? 'awards' : c[0]]]);
+      const won = list.reduce((a, q) => a + q.sum, 0), half = !C.special.find(s => s.end === 19).final;
+      const later = `${C.done === 38 ? '' : half ? 'Halfway King is added after gameweek 19, the other awards after gameweek 38. ' : 'The remaining awards are added after gameweek 38. '}Season prizes are shown in the Overall table.`;
+      return { title: 'Season winnings', sub: `${N(won)} won after gameweek ${C.done}`, final: true, h: 44 + list.length * 46 + 44,
         body: y => { put('Manager', P, y + 24, { z: 22, c: C1.dim }); cols.forEach(c => put(c[1], c[2], y + 24, { a: 'right', z: 22, w: 600, c: c[3] })); put('Total', W - P, y + 24, { a: 'right', z: 22, w: 600 });
-          C.money.forEach((q, i) => { const t = y + 44 + i * 46; stripe(i, t, 46);
-            put(M[q.m].name, P, t + 32, { z: 24, w: i < 3 ? 600 : 400, max: 338 });
+          list.forEach((q, i) => { const t = y + 44 + i * 46; stripe(i, t, 46);
+            put(M[q.m].name, P, t + 32, { z: 24, w: i < 3 ? 600 : 400, max: 385 });
             cols.forEach(c => put(q[c[0]] ? Math.round(q[c[0]]).toLocaleString('en-GB') : '–', c[2], t + 32, { a: 'right', z: 23, c: q[c[0]] ? c[3] : C1.dim }));
-            put(N(q.total), W - P, t + 32, { a: 'right', z: 25, w: 800 }); });
-          if (later) put(later, W / 2, y + 44 + C.money.length * 46 + 34, { a: 'center', z: 20, c: C1.dim, max: W - 80 }); },
-        text: [...C.money.filter(q => q.total).map((q, i) => `${i + 1}. ${M[q.m].name}: ${N(q.total)}`), ...(later ? ['', `_${later}_`] : [])] };
+            put(N(q.sum), W - P, t + 32, { a: 'right', z: 25, w: 800 }); });
+          put(later, W / 2, y + 44 + list.length * 46 + 34, { a: 'center', z: 20, c: C1.dim, max: W - 80 }); },
+        text: [...list.filter(q => q.sum).map((q, i) => `${i + 1}. ${M[q.m].name}: ${N(q.sum)}`), '', `_${later}_`] };
     },
     fame(C) {
       const list = seasons(L, C), roll = honours(list).filter(h => h.at[0]), row = 46, left = P + 24;
@@ -181,6 +184,27 @@ function startUpdates(L) {
           put(t, px + 28, q + 40, { z: 23, w: 600, c: '#0273ae' }); put(v, px + 28, q + 86, { z: 40, w: 800, c: T.value }); put(n, px + 28, q + 117, { z: 23, w: 600, c: T.name, max: 425 }); put(d, px + 28, q + 143, { z: 19, c: T.note, max: 425 }); }),
         text: items.map(([t, v, n, d]) => `*${t}:* ${n}, ${v}${/chip|captain/i.test(t) && d.trim() ? ` (${d})` : ''}`) };
     },
+    // One manager's statement: every gameweek, how each battle was decided, and where the money came from
+    person(C) {
+      const m = person, o = C.overall.find(q => q.m === m), q = C.money.find(z => z.m === m), place = ['1st', '2nd', '3rd', '4th', '5th'];
+      const rows = C.weeks.map((w, k) => { const r = L.gws[k].r[m], b = w.battles.find(z => z.a === m || z.b === m), op = b.a === m ? b.b : b.a, won = b.w === m, gl = w.glory.findIndex(z => z.m === m);
+        const res = w.finished ? b.w === null ? 'Split' : won ? 'Won' : 'Lost' : b.w === null ? 'Level' : won ? 'Ahead' : 'Behind';
+        return { id: w.id, fin: w.finished, r, res, line: `${res} ${net(r)}–${net(L.gws[k].r[op])} v ${M[op].name}`, why: b.why && (b.w === null ? 'Level on every tie-breaker' : `Tie-break: ${b.why}`), gl: gl < 0 ? '' : place[gl], cash: (b.w === null ? 500 : won ? 1000 : 0) + (gl < 0 ? 0 : w.glory[gl].prize) }; });
+      const paidMonths = C.months.filter(z => z.closed).map(z => [z.name, z.rows.find(r => r.m === m)]).filter(z => z[1].prize), fin = rows.filter(r => r.fin).length;
+      const sums = [['Weekly winnings (Gameweek Glory)', q.glory, (k => `${k} top-five finish${k === 1 ? '' : 'es'}`)(rows.filter(r => r.fin && r.gl).length)], ['Head-to-head winnings', q.war, `${o.wl[0]} battles won of ${fin}`], ['Monthly winnings', q.month, paidMonths.map(z => `${z[0]}${z[1].tied ? ' (shared)' : ''}`).join(', ') || 'None yet'], ['Award winnings', q.special, C.special.filter(s => s.final && s.top.some(t => t.m === m)).map(s => s.name).join(', ') || 'None yet'], ['Season winnings', q.crown, C.done === 38 ? `Finished ${o.pos}` : 'Added after gameweek 38']];
+      const tall = r => r.why ? 68 : 46, body = rows.reduce((a, r) => a + tall(r), 0), hits = rows.reduce((a, r) => a + r.r[1], 0), last = rows.at(-1);
+      return { title: M[m].name, sub: `${M[m].team}, ${last.fin ? `statement after gameweek ${C.now}` : `gameweek ${C.now} is not final yet`}`, final: true, h: 128 + 44 + body + 40 + sums.length * 62 + 84 + 130,
+        body: y => {
+          [['Position', `${o.tied ? '=' : ''}${o.pos}`], ['Net points', o.s], ['Lost to hits', hits], ['Won so far', N(q.total)]].forEach(([t, v], i) => { const px = P + i * 286; card(px, y, 270, 100, i === 3); put(t, px + 24, y + 36, { z: 21, w: 600, c: A }); put(v, px + 24, y + 78, { z: 34, w: 800, max: 225 }); });
+          let t = y + 128; [['GW', P + 36, 1], ['Points', P + 126, 1], ['Hits', P + 200, 1], ['Net', P + 274, 1], ['Captain', P + 304], ['Head-to-head', P + 535], ['Top 5', W - P - 140, 1], ['Won', W - P, 1]].forEach(([s, px, r]) => put(s, px, t + 28, { a: r ? 'right' : 'left', z: 21, w: 600, c: C1.dim })); t += 44;
+          rows.forEach((r, i) => { const b = t + 32; stripe(i, t, tall(r)); put(r.id, P + 36, b, { a: 'right', z: 23, w: 600 }); put(r.r[0], P + 126, b, { a: 'right', z: 23 }); put(r.r[1] ? `−${r.r[1]}` : '–', P + 200, b, { a: 'right', z: 23, c: r.r[1] ? '#b3372a' : C1.dim }); put(net(r.r), P + 274, b, { a: 'right', z: 24, w: 800 });
+            put(`${r.r[6] || 'Captain'} ${r.r[2]}`, P + 304, b, { z: 22, max: 215 }); put(r.line, P + 535, b, { z: 22, w: /Won|Ahead/.test(r.res) ? 600 : 400, c: /Won|Ahead/.test(r.res) ? A : C1.ink, max: 390 }); if (r.why) put(r.why, P + 535, b + 24, { z: 18, c: C1.dim, max: 440 });
+            put(r.gl || '–', W - P - 140, b, { a: 'right', z: 22, c: r.gl ? COL.glory : C1.dim }); put(!r.fin ? 'Not final' : r.cash ? N(r.cash) : '–', W - P, b, { a: 'right', z: r.fin ? 23 : 20, w: r.fin && r.cash ? 800 : 400, c: r.fin && r.cash ? C1.ink : C1.dim }); t += tall(r); });
+          t += 40; sums.forEach(([s, v, d]) => { put(s, P, t + 24, { z: 25, w: 600 }); put(d, P, t + 48, { z: 19, c: C1.dim, max: 700 }); put(v ? N(v) : '–', W - P, t + 32, { a: 'right', z: 26, w: 600 }); box(P, t + 58, W - 2 * P, 1.5, C1.line); t += 62; });
+          card(P, t + 6, W - 2 * P, 66, true); put('Won so far', P + 24, t + 49, { z: 29, w: 800 }); put(N(q.total), W - P - 24, t + 49, { a: 'right', z: 32, w: 800, c: A }); t += 84;
+          put('Is this correct?', P, t + 44, { z: 26, w: 800 }); put('Compare it with the points in your FPL app. If a week looks wrong, reply with the gameweek number.', P, t + 78, { z: 21, c: C1.dim, max: W - 2 * P }); },
+        text: [...rows.map(r => `GW${r.id}: ${r.r[0]} pts${r.r[1] ? `, hits −${r.r[1]}` : ''}. ${r.line}${r.why ? ` (${r.why})` : ''}${r.gl ? `. ${r.gl} in Gameweek Glory` : ''}. ${r.fin ? r.cash ? `*${N(r.cash)}*` : 'No winnings' : 'Not final'}`), '', ...sums.map(s => `${s[0]}: ${N(s[1])}`), `*Won so far: ${N(q.total)}*`, '', 'Is this correct? If a week looks wrong, reply with the gameweek number.'] };
+    },
     race(C, g) {
       // Points behind the leader, week by week, for today's top six. The leader's line runs along the top.
       const six = C.overall.slice(0, 6), LINE = ['#0c6035', '#e0702a', '#2a5fb0', '#c0304f', '#b8860b', '#0095a8'], sum = M.map(() => 0), back = six.map(() => []);
@@ -226,7 +250,7 @@ function startUpdates(L) {
   // Draws one update on the canvas. Returns false when there is nothing to show.
   const paint = (kind, g) => {
     const G = L.gws[g];
-    T = TH[kind]; A = T.strong; W = { table: 1290, race: 1760 }[kind] || 1080;
+    T = TH[kind]; A = T.strong; W = { table: 1290, race: 1760, person: 1240 }[kind] || 1080;
     const d = make[kind](compute({ ...L, gws: L.gws.slice(0, g + 1) }), g);
     if (!d) return false;
     const live = !d.final && (d.live || !G.finished), H = 290 + d.h + 130, pill = d.pill || 'Provisional';
@@ -281,5 +305,12 @@ function startUpdates(L) {
   $('pshare').onclick = () => navigator.share({ files: pack.map(p => asFile(p.b, p.n)) }).catch(() => {});
   $('psave').onclick = async () => { for (const p of pack) { save(p.b, p.n); await new Promise(f => setTimeout(f, 500)); } $('pmsg').textContent = 'Saved. If your browser asks to allow several downloads, choose Allow.'; };
   $('ucopy').onclick = () => navigator.clipboard.writeText(words).then(() => { $('umsg').textContent = 'Copied. Paste it into WhatsApp.'; }, () => { $('umsg').textContent = 'Your browser blocked copying. Use the image instead.'; });
-  draw(); Promise.all([400, 600, 800].map(w => document.fonts.load(`${w} 30px Archivo`))).then(draw, () => {});
+  // Used by the Managers tab: makes one person's statement, then puts the Updates picture back
+  const statement = m => new Promise(done => {
+    person = m; paint('person', L.gws.length - 1);
+    const text = words, name = `mymen-statement-${M[m].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+    cv.toBlob(b => done({ blob: b, text, name, file: asFile(b, name), share: canShare([asFile(b, name)]) }), 'image/png'); draw();
+  });
+  draw(); const ready = Promise.all([400, 600, 800].map(w => document.fonts.load(`${w} 30px Archivo`))).then(draw, () => {});
+  return { statement, save, ready };
 }
