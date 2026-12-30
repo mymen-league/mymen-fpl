@@ -20,18 +20,19 @@ function startUpdates(L) {
   const C1 = { gold: '#f1913b', ink: '#1e150d', dim: '#645a52', line: '#e2dacf', bar: '#ebe2d8' };
   const TH = {
     glory: { dark: '#ffdfba', strong: '#c2600f', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true },
-war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true },
+    war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true },
     month: { dark: '#4f0420', strong: '#8c1240', wave: '#dca03a', bg: '#fef9f2', row: '#f8e9dd', hot: '#fbe6c0' },
     table: { dark: '#063d1f', strong: '#0c6035', wave: '#dcae3c', bg: '#fdfcf4', row: '#edf3e1', hot: '#fbeec4' },
     fame: { dark: '#063d1f', strong: '#0c6035', wave: '#dcae3c', bg: '#fdfcf4', row: '#edf3e1', hot: '#fbeec4' },
     money: { dark: '#07363d', strong: '#0f5f69', wave: '#9fb3b8', bg: '#f7fafa', row: '#e3edee', hot: '#d9eaec' },
     awards: { dark: '#2b1a0e', strong: '#6b4219', wave: '#e0b030', bg: '#fcf8f1', row: '#f3e9da', hot: '#fbe9bd' },
     stats: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: '#f4ebe1', hot: '#ffe3c2', light: true } };
+  TH.lines = TH.war; TH.review = TH.stats; TH.race = TH.table;
   // Money column colours, the same as the prize colours on the page
   const COL = { war: '#1b3a70', glory: '#c2600f', month: '#8c1240', awards: '#6b4219' };
   const MEDAL = ['#f0b429', '#cfd3d6', '#d59a63'];
   let A = TH.glory.strong, T = TH.glory;
-  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['stats', 'Captains, chips and ownership'], ['fame', 'Hall of Fame']];
+  const kinds = [['glory', 'Gameweek winners'], ['war', 'Head-to-head results'], ['month', 'Monthly winners'], ['table', 'Overall table'], ['money', 'Season winnings'], ['awards', 'Special awards'], ['review', 'Gameweek review'], ['lines', 'This week\'s battles'], ['race', 'Title race'], ['stats', 'Captains, chips and ownership'], ['fame', 'Hall of Fame']];
   const M = L.managers, CHIP = { W: 'Wildcard', F: 'Free Hit', B: 'Bench Boost', T: 'Triple Captain' };
   let blob = null, words = '', file = '';
 
@@ -151,6 +152,51 @@ war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: 
           } },
         text: [...list.map(s => `*${s.season}*\n${s.places.map(([n, , , pos], i) => `${pos || i + 1}. ${n}`).join('\n')}\n`), '*Titles*', ...roll.map(h => `${h.name}: ${h.at[0]}`)] };
     },
+    // Battles for a gameweek already under way. FPL only shows teams after the deadline,
+    // so this can never be posted early enough to remind anyone to set a team.
+    lines(C, g) {
+      const G = L.gws[g], was = g ? compute({ ...L, gws: L.gws.slice(0, g) }) : null, by = was ? Object.fromEntries(was.overall.map(o => [o.m, o])) : {};
+      const info = m => { const o = by[m], r = G.r[m]; return [o && `${o.pos}${['th', 'st', 'nd', 'rd'][o.pos % 100 > 10 && o.pos % 100 < 14 ? 0 : o.pos % 10] || 'th'}`, o && `W${o.wl[0]} L${o.wl[1]}`, r[6] && `(C) ${r[6]}`, CHIP[r[4]]].filter(Boolean).join(' · '); };
+      return { title: 'Battle lines', sub: `Gameweek ${G.id}: teams are locked, 18 battles`, final: true, h: G.battles.length * 84,
+        body: y => G.battles.forEach(([a, b], i) => { const t = y + i * 84, mid = W / 2; stripe(i, t, 84);
+          put(M[a].name, mid - 44, t + 36, { a: 'right', z: 27, w: 600, max: 430 }); put(M[b].name, mid + 44, t + 36, { z: 27, w: 600, max: 430 }); put('v', mid, t + 48, { a: 'center', z: 26, w: 800, c: A });
+          put(info(a), mid - 44, t + 66, { a: 'right', z: 21, c: C1.dim, max: 430 }); put(info(b), mid + 44, t + 66, { z: 21, c: C1.dim, max: 430 }); }),
+        text: G.battles.map(([a, b]) => `*${M[a].name}* v *${M[b].name}*\n   ${info(a)} | ${info(b)}`) };
+    },
+    review(C, g) {
+      const G = L.gws[g], r = G.r, w = C.weeks[g], all = M.map((_, m) => m), who = ms => ms.length > 2 ? `${M[ms[0]].name} and ${ms.length - 1} others` : ms.map(m => M[m].name).join(' and ');
+      const top = (f, ms = all) => { const v = ms.length ? Math.max(...ms.map(f)) : 0; return [v, ms.filter(m => f(m) === v)]; };
+      const gap = b => Math.abs(net(r[b.a]) - net(r[b.b])), pair = b => { const k = b.w === b.b ? [b.b, b.a] : [b.a, b.b]; return [`${M[k[0]].name} beat ${M[k[1]].name}`, `${net(r[k[0]])}–${net(r[k[1]])}`]; };
+      const near = [...w.battles].filter(b => b.w !== null).sort((a, b) => gap(a) - gap(b)), mv = Object.fromEntries(C.overall.map(o => [o.m, o.move])), pl = n => n === 1 ? '1 place' : `${n} places`;
+      const [hi, hiM] = top(m => r[m][0]), [lo, loM] = top(m => -r[m][0]), [up, upM] = top(m => mv[m]), [dn, dnM] = top(m => -mv[m]), [cp, cpM] = top(m => r[m][2]), [hit, hitM] = top(m => r[m][1]);
+      const used = all.filter(m => r[m][4]), [ch, chM] = top(m => r[m][0], used), hasBench = r[0].length > 7, [be, beM] = hasBench ? top(m => r[m][7]) : [0, []];
+      const cap = r[cpM[0]][6] && cpM.every(m => r[m][6] === r[cpM[0]][6]) ? ` with ${r[cpM[0]][6]}` : '';
+      const last = near.at(-1), items = [['Highest score', `${hi} pts`, who(hiM), 'Gross points'], ['Lowest score', `${-lo} pts`, who(loM), 'Gross points'],
+        ['Closest battle', pair(near[0])[1], pair(near[0])[0], near[0].why ? `On ${near[0].why}` : 'Net points'], ['Biggest battle win', pair(last)[1], pair(last)[0], `By ${gap(last)} net points`],
+        ...(g ? [['Biggest climb', up > 0 ? pl(up) : '–', up > 0 ? who(upM) : 'Nobody moved up', 'In our overall table'], ['Biggest drop', dn > 0 ? pl(dn) : '–', dn > 0 ? who(dnM) : 'Nobody dropped', 'In our overall table']] : []),
+        ['Best captain', `${cp} pts`, who(cpM), `Captain points${cap}`], ['Biggest hit', hit ? `−${hit} pts` : 'None', hit ? who(hitM) : 'Nobody took a hit', 'Spent on extra transfers'],
+        ['Best chip', used.length ? `${ch} pts` : 'None', used.length ? who(chM) : 'No chips played', used.length ? [...new Set(chM.map(m => CHIP[r[m][4]]))].join(', ') : ' '], ...(hasBench ? [['Left on the bench', `${be} pts`, who(beM), 'Points that did not count']] : [])];
+      return { title: 'Gameweek review', sub: `Gameweek ${G.id}, the best and worst of it`, h: Math.ceil(items.length / 2) * 176,
+        body: y => items.forEach(([t, v, n, d], i) => { const px = P + (i % 2) * 492, q = y + Math.floor(i / 2) * 176; card(px, q, 476, 160, !i);
+          put(t, px + 28, q + 40, { z: 23, w: 600, c: A }); put(v, px + 28, q + 86, { z: 40, w: 800 }); put(n, px + 28, q + 117, { z: 23, w: 600, max: 425 }); put(d, px + 28, q + 143, { z: 19, c: C1.dim, max: 425 }); }),
+        text: items.map(([t, v, n, d]) => `*${t}:* ${n}, ${v}${/chip|captain/i.test(t) && d.trim() ? ` (${d})` : ''}`) };
+    },
+    race(C, g) {
+      // Points behind the leader, week by week, for today's top six. The leader's line runs along the top.
+      const six = C.overall.slice(0, 6), LINE = ['#0c6035', '#e0702a', '#2a5fb0', '#c0304f', '#b8860b', '#0095a8'], sum = M.map(() => 0), back = six.map(() => []);
+      for (let k = 0; k <= g; k++) { L.gws[k].r.forEach((r, m) => sum[m] += net(r)); const best = Math.max(...sum); six.forEach((o, i) => back[i].push(best - sum[o.m])); }
+      const most = Math.max(20, ...back.flat()), step = most > 150 ? 50 : most > 60 ? 20 : 10, end = Math.ceil(most / step) * step, hgt = 760;
+      return { title: 'Title race', sub: `Points behind the leader, gameweeks 1 to ${L.gws[g].id}`, h: hgt + 100,
+        body: y => { const l = P + 60, rt = W - 330, tp = y + 30, X = k => g ? l + (rt - l) * k / g : l, Y = v => tp + hgt * v / end;
+          for (let v = 0; v <= end; v += step) { x.fillStyle = C1.line; x.fillRect(l, Y(v) - 1, rt - l, v ? 1.5 : 3); put(v ? `−${v}` : 'Leader', l - 12, Y(v) + 7, { a: 'right', z: v ? 20 : 18, c: C1.dim }); }
+          const every = g > 20 ? 4 : g > 9 ? 2 : 1; for (let k = 0; k <= g; k++) if ((g - k) % every === 0) put(L.gws[k].id, X(k), tp + hgt + 34, { a: 'center', z: 20, c: C1.dim });
+          put('Gameweek', (l + rt) / 2, tp + hgt + 66, { a: 'center', z: 20, c: C1.dim });
+          let prev = -99; six.map((o, i) => ({ o, i, at: Y(back[i][g]) })).reverse().forEach(({ i }) => { x.strokeStyle = LINE[i]; x.lineWidth = 5; x.lineJoin = 'round'; x.beginPath(); back[i].forEach((v, k) => k ? x.lineTo(X(k), Y(v)) : x.moveTo(X(k), Y(v))); x.stroke(); });
+          six.forEach((o, i) => { const at = Y(back[i][g]), ly = prev = Math.max(at, prev + 62); x.strokeStyle = C1.line; x.lineWidth = 2; x.beginPath(); x.moveTo(rt + 10, at); x.lineTo(rt + 34, ly); x.stroke();
+            x.beginPath(); x.arc(rt, at, 9, 0, 7); x.fillStyle = LINE[i]; x.fill(); x.strokeStyle = T.bg; x.lineWidth = 3; x.stroke(); box(rt + 38, ly - 14, 8, 44, LINE[i], 4);
+            put(M[o.m].name, rt + 56, ly + 5, { z: 23, w: 600, max: 215 }); put(back[i][g] ? `${o.s} pts, ${back[i][g]} behind` : `${o.s} pts, leader`, rt + 56, ly + 30, { z: 18, c: C1.dim, max: 215 }); }); },
+        text: six.map((o, i) => `${o.pos}. ${M[o.m].name}: ${o.s} pts${back[i][g] ? `, ${back[i][g]} behind` : ', leader'}`) };
+    },
     awards(C) {
       const lead = s => s.top.length > 3 ? `${s.top.length} managers level` : s.top.map(t => M[t.m].name).join(', ');
       // Best managers behind the leader, so the group can see who is chasing
@@ -177,13 +223,12 @@ war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: 
     }
   };
 
-  const draw = () => {
-    const g = +$('ugw').value, kind = $('ukind').value, G = L.gws[g];
+  // Draws one update on the canvas. Returns false when there is nothing to show.
+  const paint = (kind, g) => {
+    const G = L.gws[g];
     T = TH[kind]; A = T.strong; W = kind === 'table' ? 1290 : 1080;
     const d = make[kind](compute({ ...L, gws: L.gws.slice(0, g + 1) }), g);
-    $('umsg').textContent = ''; blob = null;
-    cv.hidden = $('ubtns').hidden = !d;
-    if (!d) { $('umsg').textContent = `Squad data was not collected for gameweek ${G.id}. Pick a later gameweek.`; return; }
+    if (!d) return false;
     const live = !d.final && (d.live || !G.finished), H = 290 + d.h + 130, pill = d.pill || 'Provisional';
     cv.width = W; cv.height = H; box(0, 0, W, H, T.bg);
     const shade = x.createLinearGradient(0, 0, W, 220); shade.addColorStop(0, T.dark); shade.addColorStop(1, T.light ? '#fff6ea' : T.strong);
@@ -194,18 +239,47 @@ war: { dark: '#ffdfba', strong: '#a85a12', wave: '#f1913b', bg: '#faf7f2', row: 
     d.body(290); if (!T.light) { wave(H - 96, H, T.wave); wave(H - 82, H, shade); } else box(P, H - 78, W - 2 * P, 2, C1.line);
     put('MyMen FPL', P, H - 28, { z: 23, w: 600, c: T.light ? A : '#f7e2a6' }); put(`Updated ${L.updated}`, W - P, H - 28, { a: 'right', z: 22, c: T.light ? C1.dim : '#fff' });
     words = [`*MyMen FPL: ${d.title}*`, d.sub + (live ? ' (provisional)' : ''), '', ...d.text].join('\n').trim();
-    file = `mymen-gw${G.id}-${kind}.png`; cv.setAttribute('aria-label', words);
-    cv.toBlob(b => { blob = b; let can = false; try { can = navigator.canShare?.({ files: [new File([b], file, { type: 'image/png' })] }); } catch {} $('ushare').hidden = !can || !!window.claude; }, 'image/png');
+    file = `mymen-gw${G.id}-${kind}.png`; cv.setAttribute('aria-label', words); return true;
+  };
+  const canShare = files => { try { return !window.claude && !!navigator.canShare?.({ files }); } catch { return false; } };
+  const asFile = (b, n) => new File([b], n, { type: 'image/png' });
+  const draw = () => {
+    const g = +$('ugw').value, kind = $('ukind').value, G = L.gws[g], ok = paint(kind, g); blob = null;
+    cv.hidden = $('ubtns').hidden = !ok;
+    $('umsg').textContent = !ok ? `Squad data was not collected for gameweek ${G.id}. Pick a later gameweek.` : kind === 'lines' && G.finished ? 'These battles are over. The next ones appear here after the deadline, once every team is locked.' : '';
+    if (ok) cv.toBlob(b => { blob = b; $('ushare').hidden = !canShare([asFile(b, file)]); }, 'image/png');
   };
 
   $('ukind').innerHTML = kinds.map(k => `<option value="${k[0]}">${k[1]}</option>`).join('');
   $('ugw').innerHTML = L.gws.map((G, i) => `<option value="${i}">Gameweek ${G.id}${G.finished ? '' : ' (provisional)'}</option>`).reverse().join('');
   // Start on the latest finished gameweek, which is the one to announce
   const last = L.gws.map(G => G.finished).lastIndexOf(true); $('ugw').value = Math.max(0, last);
-  $('ugw').onchange = $('ukind').onchange = draw;
+  $('ugw').onchange = draw;
+  // This week's battles opens on the gameweek being played; everything else on the last finished one
+  let kindWas = '';
+  $('ukind').onchange = () => { const k = $('ukind').value; if (k === 'lines') $('ugw').value = L.gws.length - 1; else if (kindWas === 'lines') $('ugw').value = Math.max(0, last); kindWas = k; draw(); };
   $('usave').hidden = !!window.claude;     // Claude's preview blocks downloads; the GitHub page allows them
-  $('usave').onclick = () => { if (!blob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
-  $('ushare').onclick = () => navigator.share({ files: [new File([blob], file, { type: 'image/png' })] }).catch(() => {});
+  const save = (b, n) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = n; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
+  $('usave').onclick = () => { if (blob) save(blob, file); };
+  $('ushare').onclick = () => navigator.share({ files: [asFile(blob, file)] }).catch(() => {});
+
+  // Weekly pack: every image for one finished gameweek, made together
+  let pack = [];
+  $('upack').onclick = async () => {
+    const g = +$('ugw').value, G = L.gws[g];
+    $('pack').hidden = true;
+    if (!G.finished) { $('pmsg').textContent = `Gameweek ${G.id} is not final yet. Pick a finished gameweek, or wait until FPL confirms this one.`; return; }
+    $('pmsg').textContent = 'Making the images…'; $('upack').disabled = true;
+    const list = ['glory', 'war', ...(L.months.some(m => m[2] === G.id) ? ['month'] : []), ...([19, 38].includes(G.id) ? ['awards'] : []), 'table', 'review', ...(G.id === 38 ? ['fame'] : [])];
+    pack = [];
+    for (const k of list) if (paint(k, g)) { const n = file, t = kinds.find(q => q[0] === k)[1], b = await new Promise(f => cv.toBlob(f, 'image/png')); pack.push({ n: `${pack.length + 1}-${n}`, t, b }); }
+    draw();
+    $('plist').replaceChildren(...pack.map(p => { const f = document.createElement('figure'), i = new Image(), c = document.createElement('figcaption'); i.src = URL.createObjectURL(p.b); i.alt = p.t; c.textContent = p.t; f.append(i, c); return f; }));
+    $('pshare').hidden = !canShare(pack.map(p => asFile(p.b, p.n))); $('psave').hidden = !!window.claude;
+    $('pmsg').textContent = `${pack.length} images ready for gameweek ${G.id}.`; $('pack').hidden = false; $('upack').disabled = false;
+  };
+  $('pshare').onclick = () => navigator.share({ files: pack.map(p => asFile(p.b, p.n)) }).catch(() => {});
+  $('psave').onclick = async () => { for (const p of pack) { save(p.b, p.n); await new Promise(f => setTimeout(f, 500)); } $('pmsg').textContent = 'Saved. If your browser asks to allow several downloads, choose Allow.'; };
   $('ucopy').onclick = () => navigator.clipboard.writeText(words).then(() => { $('umsg').textContent = 'Copied. Paste it into WhatsApp.'; }, () => { $('umsg').textContent = 'Your browser blocked copying. Use the image instead.'; });
   draw(); Promise.all([400, 600, 800].map(w => document.fonts.load(`${w} 30px Archivo`))).then(draw, () => {});
 }
